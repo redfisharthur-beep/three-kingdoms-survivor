@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+.bun-cache/
+
+# build output
+dist/
+client/dist/
+client/dist-cvm/
+server/dist/
+.space-build/
+.space-build-cvm/
+
+# Muse space local data / audits（不推上 GitHub）
+app.db
+app.db-shm
+app.db-wal
+blobs/
+audits/
+.harness/
+.xmds-icon
+icon.webp
+
+# misc
+*.tsbuildinfo
+.DS_Store
+.wrangler/

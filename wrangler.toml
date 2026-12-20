@@ -1,0 +1,6 @@
+# Cloudflare Pages 設定（https://developers.cloudflare.com/pages/configuration/wrangler-configuration/）
+# 連接 GitHub repo 部署時，Dashboard 的 Build command 設為：bun run build:cf
+# Build output directory 由下方 pages_build_output_dir 指定為 dist。
+name = "three-kingdoms-survivor"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"

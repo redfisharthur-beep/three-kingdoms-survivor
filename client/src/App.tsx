@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
-import { api } from "./api";
+import { api, type RunRecord } from "./api";
 import {
 HEROES, MAPS, WEAPONS, PASSIVES, META_UPGRADES, ACHIEVEMENTS, metaCost,
 weaponById, defaultProfile, type HeroDef, type Profile,
@@ -11,6 +9,30 @@ import { drawHero } from "./game/sprites";
 import { audio } from "./game/audio";
 
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+// 頂部安全區遮罩（本地實作，不依賴平台 SDK）：覆蓋狀態列 inset 並向下漸隱，
+// 桌面／靜態部署時 inset 為 0，高度自動塌陷。
+function SafeAreaTopScrim({ backgroundColor = "var(--bg)" }: { backgroundColor?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 40,
+        pointerEvents: "none",
+        height: "calc(var(--twsa-safe-area-inset-top, 0px) + min(2rem, var(--twsa-safe-area-inset-top, 0px)))",
+        backgroundColor,
+        maskImage:
+          "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.9) 30%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0) 100%)",
+        WebkitMaskImage:
+          "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.9) 30%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0) 100%)",
+      }}
+    />
+  );
+}
 
 function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size?: number; locked?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -293,9 +315,9 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
 type Tab = "battle" | "shop" | "achieve" | "records" | "guide";
 
 export function App() {
-  const queryClient = useQueryClient();
-  const saveQuery = useQuery({ queryKey: ["save"], queryFn: () => api.getSave({}) });
   const [profile, setProfile] = useState<Profile>(defaultProfile());
+  const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [saveLoading, setSaveLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("battle");
   const [heroId, setHeroId] = useState("zhaoyun");
   const [mapId, setMapId] = useState("yellow_turban");
@@ -304,24 +326,43 @@ export function App() {
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
+  // 存檔載入（空間版走後端 DB，Cloudflare 靜態版走 localStorage，見 api.ts）
   useEffect(() => {
-    if (saveQuery.data) {
-      setProfile(saveQuery.data.profile as Profile);
-      audio.setMuted(saveQuery.data.profile.muted);
-    }
-  }, [saveQuery.data]);
-
-  const saveMutation = useMutation({
-    mutationFn: (args: { profile: Profile; run?: { hero: string; mapId: string; timeSec: number; kills: number; level: number; victory: boolean; coins: number } }) =>
-      api.updateSave(args),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["save"] }),
-    onError: () => setNotice("⚠️ 存檔失敗，請檢查網路後再試一次"),
-  });
-  const persist = useCallback((next: Profile, run?: { hero: string; mapId: string; timeSec: number; kills: number; level: number; victory: boolean; coins: number }) => {
-    setProfile(next);
-    saveMutation.mutate({ profile: next, run });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    api
+      .getSave({})
+      .then((save) => {
+        if (cancelled) return;
+        setProfile(save.profile);
+        setRuns(save.runs);
+        audio.setMuted(save.profile.muted);
+      })
+      .catch(() => {
+        if (!cancelled) setNotice("⚠️ 存檔讀取失敗，請檢查網路後重新整理");
+      })
+      .finally(() => {
+        if (!cancelled) setSaveLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // 存檔寫入序列化，避免連續 persist（解鎖＋結算等）互相覆蓋或戰績順序錯亂
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const persist = useCallback(
+    (next: Profile, run?: { hero: string; mapId: string; timeSec: number; kills: number; level: number; victory: boolean; coins: number }) => {
+      setProfile(next);
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          await api.updateSave({ profile: next, run });
+          const save = await api.getSave({});
+          setRuns(save.runs);
+        })
+        .catch(() => setNotice("⚠️ 存檔失敗，請檢查網路後再試一次"));
+    },
+    [],
+  );
 
   const hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0]!;
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0]!;
@@ -404,7 +445,7 @@ export function App() {
     );
   }
 
-  const runs = saveQuery.data?.runs ?? [];
+
   const tabs: { id: Tab; label: string; icon: string }[] = [
     { id: "battle", label: "出戰", icon: "⚔️" },
     { id: "shop", label: "強化", icon: "🏋️" },
@@ -449,7 +490,7 @@ export function App() {
             <button type="button" aria-label="關閉通知" onClick={() => setNotice("")} className="ml-2 px-1">✕</button>
           </div>
         )}
-        {saveQuery.isPending && <p className="mt-6 text-center text-[var(--dim)]">📖 讀取存檔中…</p>}
+        {saveLoading && <p className="mt-6 text-center text-[var(--dim)]">📖 讀取存檔中…</p>}
 
         {tab === "battle" && (
           <>
@@ -767,8 +808,21 @@ fire_ox(e, w) {
           <li><code>game/engine.ts</code> — 核心引擎＋武器行為註冊表 <code>WEAPON_BEHAVIORS</code></li>
           <li><code>game/sprites.ts</code> — Q 版角色 Canvas 繪製（visual 註冊 + 敵人精靈快取）</li>
           <li><code>game/audio.ts</code> — WebAudio 合成音效與 BGM</li>
-          <li><code>App.tsx</code> — 選單／HUD／結算 UI；存檔經 server actions 落 DB</li>
+          <li><code>App.tsx</code> — 選單／HUD／結算 UI</li>
+          <li><code>api.ts</code> — 存檔：有後端走 <code>./actions</code>，靜態部署自動改 localStorage</li>
         </ul>
+      </section>
+
+      <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
+        <h3 className="text-xl font-black">☁️ Cloudflare Pages 部署</h3>
+        <p className="mb-2 text-[var(--dim)]">同一份程式碼可部署到 Cloudflare Pages（靜態版存檔走瀏覽器 localStorage）。完整步驟見專案根目錄 <code>README.md</code>，重點如下：</p>
+        <pre className={code}>{`# Cloudflare Pages 連接 GitHub repo 後設定：
+#   Build command:        bun run build:cf
+#   Build output directory: dist
+# 或本機直接部署：
+bun install
+bun run build:cf        # 產出 dist/
+bunx wrangler pages deploy dist`}</pre>
       </section>
     </div>
   );

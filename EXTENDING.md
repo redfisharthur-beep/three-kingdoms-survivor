@@ -14,7 +14,8 @@
 | `client/src/game/sprites.ts` | Q 版角色 Canvas 繪製（依 `style` + `colors` + `visual`；一般敵人預渲染快取） |
 | `client/src/game/audio.ts` | WebAudio 合成音效與五聲音階 BGM（無外部音檔） |
 | `client/src/App.tsx` | 選單 / HUD / 升級三選一 / 結算 UI |
-| `server/src/actions.ts` | 存檔讀寫（`getSave` / `updateSave`），資料落空間 DB |
+| `client/src/api.ts` | 存檔讀寫（`getSave` / `updateSave`）：有後端走 `./actions`，靜態部署（Cloudflare Pages）自動改 localStorage |
+| `server/src/actions.ts` | Muse 空間版存檔後端，資料落空間 DB（Cloudflare 版不需要，見 README.md 部署說明） |
 
 ## 新增角色
 
