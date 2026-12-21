@@ -1,5 +1,5 @@
 // ============================================================
-// Q 版角色精靈（Canvas 程式繪圖，日系可愛圓潤 + 莫蘭迪色系）
+// 角色精靈（Canvas 程式繪圖，水墨工筆 × 寫意：墨線描邊、皴法衣紋、魚鱗甲、飛白筆觸、勢力彩色點綴）
 // 美術同樣資料驅動：
 // - 武將以 data.ts 的 colors / style / visual（motif、cape、glow、bulk）定義
 // - 敵人以 content.ts 的 color / trim / behavior / visual.motif 定義
@@ -34,8 +34,8 @@ export function setSpriteQuality(q: 0 | 1 | 2) {
   spriteCache.clear();
 }
 const TAU = Math.PI * 2;
-const OUTLINE = "rgba(58,48,42,0.34)";
-const OUTLINE_SOFT = "rgba(58,48,42,0.20)";
+const OUTLINE = "rgba(35,29,24,0.62)"; // 濃墨描邊
+const OUTLINE_SOFT = "rgba(35,29,24,0.34)"; // 淡墨描邊
 
 export interface SpriteMotion {
   /** 連續時間（秒），用於披風、絲帶、光暈等次級動畫 */
@@ -78,7 +78,7 @@ function vgrad(c: Ctx, y0: number, y1: number, top: string, bottom: string): Can
 function circle(c: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient, stroke = false) {
   c.fillStyle = fill;
   c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
-  if (stroke) { c.strokeStyle = OUTLINE; c.lineWidth = 1.1; c.stroke(); }
+  if (stroke) { c.strokeStyle = OUTLINE; c.lineWidth = 1.4; c.stroke(); }
 }
 function ellipse(c: Ctx, x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient, rot = 0) {
   c.fillStyle = fill;
@@ -97,12 +97,39 @@ function curve(c: Ctx, x1: number, y1: number, cx: number, cy: number, x2: numbe
   c.strokeStyle = color; c.lineWidth = width; c.lineCap = "round";
   c.beginPath(); c.moveTo(x1, y1); c.quadraticCurveTo(cx, cy, x2, y2); c.stroke();
 }
+/** 飛白筆觸：兩端尖、中段濃的毛筆線，尾段留白斷續（水墨寫意） */
+function brushStroke(c: Ctx, x1: number, y1: number, cx: number, cy: number, x2: number, y2: number, color: string, width: number) {
+  const segs = 9;
+  c.lineCap = "round";
+  let px = x1, py = y1;
+  for (let i = 1; i <= segs; i++) {
+    const t = i / segs, u = 1 - t;
+    const x = u * u * x1 + 2 * u * t * cx + t * t * x2;
+    const y = u * u * y1 + 2 * u * t * cy + t * t * y2;
+    const taper = Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.82);
+    c.strokeStyle = color;
+    c.globalAlpha = (t > 0.72 && i % 2 === 0 ? 0.45 : 1) * (0.35 + taper * 0.65);
+    c.lineWidth = Math.max(0.5, width * taper);
+    c.beginPath(); c.moveTo(px, py); c.lineTo(x, y); c.stroke();
+    px = x; py = y;
+  }
+  c.globalAlpha = 1;
+}
+/** 墨色暈染：由上而下漸濃的淡墨罩染（衣紋/披風下襬） */
+function inkWash(c: Ctx, y0: number, y1: number, strength = 0.20) {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, "rgba(35,29,24,0)");
+  g.addColorStop(0.55, `rgba(35,29,24,${strength * 0.45})`);
+  g.addColorStop(1, `rgba(35,29,24,${strength})`);
+  c.fillStyle = g;
+  c.fillRect(-34, y0, 68, y1 - y0);
+}
 function poly(c: Ctx, pts: [number, number][], fill: string | CanvasGradient, stroke = false) {
   c.fillStyle = fill;
   c.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? c.moveTo(x, y) : c.lineTo(x, y)));
   c.closePath(); c.fill();
-  if (stroke) { c.strokeStyle = OUTLINE; c.lineWidth = 1.1; c.lineJoin = "round"; c.stroke(); }
+  if (stroke) { c.strokeStyle = OUTLINE; c.lineWidth = 1.4; c.lineJoin = "round"; c.stroke(); }
 }
 function sparkle(c: Ctx, x: number, y: number, r: number, color: string, rot = 0) {
   c.save(); c.translate(x, y); c.rotate(rot);
@@ -124,14 +151,14 @@ function heartShape(c: Ctx, x: number, y: number, r: number, fill: string) {
 }
 function groundShadow(c: Ctx, x: number, y: number, rx: number, strength = 0.24) {
   if (spriteQuality === 2) { // 低畫質：平面橢圓陰影，免每隻敵人建漸層
-    c.fillStyle = `rgba(43,54,45,${strength * 0.72})`;
+    c.fillStyle = `rgba(43,38,32,${strength * 0.72})`;
     c.beginPath(); c.ellipse(x, y, rx * 0.92, rx * 0.31, 0, 0, TAU); c.fill();
     return;
   }
   const g = c.createRadialGradient(x, y, 1, x, y, rx);
-  g.addColorStop(0, `rgba(43,54,45,${strength})`);
-  g.addColorStop(0.65, `rgba(43,54,45,${strength * 0.45})`);
-  g.addColorStop(1, "rgba(43,54,45,0)");
+  g.addColorStop(0, `rgba(43,38,32,${strength})`);
+  g.addColorStop(0.65, `rgba(43,38,32,${strength * 0.45})`);
+  g.addColorStop(1, "rgba(43,38,32,0)");
   c.save(); c.translate(x, y); c.scale(1, 0.34); c.translate(-x, -y);
   c.fillStyle = g; c.beginPath(); c.arc(x, y, rx, 0, TAU); c.fill();
   c.restore();
@@ -139,7 +166,7 @@ function groundShadow(c: Ctx, x: number, y: number, rx: number, strength = 0.24)
 
 // ---------- 臉 ----------
 type Mood = "calm" | "angry" | "cute" | "fierce" | "sly";
-function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush = "rgba(242,150,150,0.55)") {
+function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush = "rgba(226,140,130,0.42)") {
   // 耳朵
   circle(c, x - 11.2, y + 0.5, 3.1, shade(skin, -0.06));
   circle(c, x + 11.2, y + 0.5, 3.1, shade(skin, -0.06));
@@ -159,7 +186,7 @@ function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush 
       line(c, ex + dir * 1.5, eyeY - 2.5, ex + dir * 2.5, eyeY - 4.0, "#3A2E26", 1.0);
     }
     // 眉毛
-    c.strokeStyle = "rgba(58,44,36,0.88)"; c.lineWidth = mood === "angry" || mood === "fierce" ? 1.9 : 1.35;
+    c.strokeStyle = "rgba(35,29,24,0.92)"; c.lineWidth = mood === "angry" || mood === "fierce" ? 2.3 : 1.6;
     c.beginPath();
     if (mood === "angry" || mood === "fierce") {
       c.moveTo(ex - dir * 3.4, eyeY - 5.4); c.lineTo(ex + dir * 2.6, eyeY - 3.5);
@@ -271,6 +298,8 @@ function drawCape(c: Ctx, color: string, phase: number, bulk: number, long = 30)
   c.quadraticCurveTo(4 * bulk, -4, -8 * bulk, -7);
   c.closePath(); c.fill();
   c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+  c.save(); c.clip(); inkWash(c, 2, long + 6, 0.26); c.restore();
+  brushStroke(c, -14 * bulk + wave, long - 1, -7 * bulk, long + 3.5 + wave2, 2, long + 2 + wave, alpha(shade(color, -0.34), 0.75), 2.6);
   curve(c, -8 * bulk, 0, -12 * bulk, 12 + wave2, -10 * bulk + wave, long - 4, alpha(shade(color, -0.3), 0.45), 1.4);
   curve(c, -2, 1, -5 * bulk, 13, -3 + wave * 0.6, long - 2, alpha(shade(color, -0.22), 0.35), 1.2);
 }
@@ -317,7 +346,14 @@ function drawTorso(
   c.quadraticCurveTo(hemW + 1.2, 2, topW, -7.5);
   c.quadraticCurveTo(0, -10.6, -topW, -7.5);
   c.closePath(); c.fill();
-  c.strokeStyle = OUTLINE; c.lineWidth = 1.25; c.stroke();
+  c.save(); c.clip(); inkWash(c, -2, hemY + 4, 0.20); c.restore();
+  c.strokeStyle = OUTLINE; c.lineWidth = 1.45; c.stroke();
+  // 皴法衣紋：短促側鋒筆觸（兩側衣褶陰影）
+  for (let i = 0; i < 4; i++) {
+    const yy = 0.5 + i * 3.6;
+    brushStroke(c, -hemW * 0.86, yy, -hemW * 0.62, yy + 2.2, -hemW * 0.44, yy + 3.4, alpha(shade(pal.robe, -0.42), 0.5), 1.7);
+    brushStroke(c, hemW * 0.86, yy, hemW * 0.62, yy + 2.2, hemW * 0.44, yy + 3.4, alpha(shade(pal.robe, -0.42), 0.42), 1.7);
+  }
   // 衣紋摺線
   curve(c, -topW * 0.72, -2, -hemW * 0.72, 7, -hemW * 0.62 + sway, hemY - 1.5, alpha(shade(pal.robe, -0.34), 0.42), 1.25);
   curve(c, topW * 0.72, -2, hemW * 0.7, 7, hemW * 0.6 - sway, hemY - 1.5, alpha(shade(pal.robe, -0.30), 0.36), 1.25);
@@ -342,6 +378,14 @@ function drawTorso(
       curve(c, dir * 2.2, -5.6, dir * topW * 0.62, -4.8, dir * topW * 0.78, -0.8, alpha("#FFFFFF", 0.38), 1.5);
       circle(c, dir * topW * 0.58, 2.8, 1.05, shade(pal.trim, -0.08));
       circle(c, dir * topW * 0.34, -4.4, 0.9, shade(pal.trim, -0.08));
+    }
+    // 魚鱗甲：三列鱗片弧紋
+    c.strokeStyle = alpha(shade(pal.robe, -0.40), 0.55); c.lineWidth = 1.05;
+    for (let row = 0; row < 3; row++) {
+      const yy = -3.4 + row * 3.4;
+      for (let i = -2; i <= 2; i++) {
+        c.beginPath(); c.arc(i * 3.6 + (row % 2) * 1.8, yy, 2.5, Math.PI * 0.12, Math.PI * 0.88); c.stroke();
+      }
     }
     line(c, 0, -8.4, 0, 6.4, alpha(shade(pal.robe, -0.38), 0.55), 1.5);
   } else {
@@ -411,6 +455,8 @@ function drawSpearWeapon(c: Ctx, x: number, y: number, phase: number, attack: nu
   const sw = weaponSwing(attack);
   c.save(); c.translate(x, y); c.rotate(-0.42 - sw * 0.95 + Math.sin(phase) * 0.045);
   if (sw > 0.08) { // 揮砍弧光
+    c.strokeStyle = `rgba(43,38,32,${0.34 * sw})`; c.lineWidth = 8.5; c.lineCap = "round";
+    c.beginPath(); c.arc(0, 0, 36, -1.3, -0.2); c.stroke();
     c.strokeStyle = `rgba(190,228,248,${0.5 * sw})`; c.lineWidth = 5.5; c.lineCap = "round";
     c.beginPath(); c.arc(0, 0, 37, -1.25, -0.25); c.stroke();
     c.strokeStyle = `rgba(255,255,255,${0.65 * sw})`; c.lineWidth = 2.2;
@@ -447,6 +493,8 @@ function drawDaoWeapon(c: Ctx, x: number, y: number, phase: number, attack: numb
   const L = big ? 1.14 : 1;
   c.save(); c.translate(x, y); c.rotate(-0.34 - sw * 1.25 + Math.sin(phase) * 0.04); c.scale(L, L);
   if (sw > 0.08) {
+    c.strokeStyle = `rgba(43,38,32,${0.32 * sw})`; c.lineWidth = 10; c.lineCap = "round";
+    c.beginPath(); c.arc(0, 0, 41, -1.4, -0.1); c.stroke();
     c.strokeStyle = `rgba(154,216,174,${0.48 * sw})`; c.lineWidth = 7; c.lineCap = "round";
     c.beginPath(); c.arc(0, 0, 42, -1.35, -0.15); c.stroke();
     c.strokeStyle = `rgba(255,255,255,${0.6 * sw})`; c.lineWidth = 2.4;
@@ -503,6 +551,8 @@ function drawHalberdWeapon(c: Ctx, x: number, y: number, phase: number, attack: 
   const sw = weaponSwing(attack);
   c.save(); c.translate(x, y); c.rotate(-0.36 - sw * 1.35 + Math.sin(phase) * 0.04);
   if (sw > 0.08) {
+    c.strokeStyle = `rgba(43,38,32,${0.34 * sw})`; c.lineWidth = 10.5; c.lineCap = "round";
+    c.beginPath(); c.arc(0, 0, 44, -1.45, -0.05); c.stroke();
     c.strokeStyle = `rgba(232,140,122,${0.5 * sw})`; c.lineWidth = 7.5; c.lineCap = "round";
     c.beginPath(); c.arc(0, 0, 45, -1.4, -0.1); c.stroke();
     c.strokeStyle = `rgba(255,220,190,${0.65 * sw})`; c.lineWidth = 2.5;
@@ -735,9 +785,25 @@ export function drawHero(
     g.addColorStop(1, alpha(pal.glow, 0));
     c.fillStyle = g;
     c.beginPath(); c.ellipse(x, y + 15 * s, 27 * s, 10.5 * s, 0, 0, TAU); c.fill();
-    c.strokeStyle = alpha(pal.glow, 0.34 + Math.sin(time * 3.2) * 0.08);
-    c.lineWidth = 1.6 * s;
-    c.beginPath(); c.ellipse(x, y + 17.5 * s, 17.5 * s, 6.2 * s, 0, 0, TAU); c.stroke();
+    // 圓相（ensō）墨環：筆壓漸變的未閉合圓 + 墨滴
+    c.lineCap = "round";
+    for (let i = 0; i < 22; i++) {
+      const a0 = time * 0.7 + (i / 22) * TAU * 0.86;
+      const a1 = time * 0.7 + ((i + 1) / 22) * TAU * 0.86;
+      const press = Math.sin((i / 22) * Math.PI);
+      c.strokeStyle = alpha(pal.glow, 0.16 + press * 0.34);
+      c.lineWidth = (0.8 + press * 2.6) * s;
+      c.beginPath();
+      c.ellipse(x, y + 17.5 * s, 18.5 * s, 6.6 * s, 0, a0, a1);
+      c.stroke();
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = time * 0.7 + TAU * 0.86 + i * 0.16;
+      c.fillStyle = alpha(pal.glow, 0.5 - i * 0.14);
+      c.beginPath();
+      c.arc(x + Math.cos(a) * 19.5 * s, y + 17.5 * s + Math.sin(a) * 7 * s, (1.9 - i * 0.5) * s, 0, TAU);
+      c.fill();
+    }
   }
   c.save();
   c.translate(x + (hurt > 0 ? Math.sin(time * 72) * 2.1 * hurt * s : 0), y - bob * s);
@@ -798,7 +864,9 @@ export function drawHero(
   if (motion.portrait && !flash) {
     const tw = 0.55 + Math.sin(time * 2.6) * 0.3;
     sparkle(c, -19, -24 + Math.sin(time * 1.8) * 2, 3.6, alpha(pal.glow, tw), time * 0.7);
-    sparkle(c, 20, -8 + Math.cos(time * 2.2) * 2, 2.7, alpha("#F2C84B", tw), -time * 0.6);
+    circle(c, 20, -8 + Math.cos(time * 2.2) * 2, 2.1, alpha("#B03A2E", 0.75));
+    circle(c, 23.5, -3.5 + Math.cos(time * 2.2) * 2, 1.2, alpha("#B03A2E", 0.5));
+    circle(c, -22, -16 + Math.sin(time * 1.8) * 2, 1.4, alpha("#2B2620", 0.45));
   }
   c.restore();
 }

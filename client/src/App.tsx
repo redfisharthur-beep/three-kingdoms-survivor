@@ -58,22 +58,29 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
       const bg = ctx.createRadialGradient(cx, cy - R * 0.42, 4, cx, cy, R * 1.18);
-      bg.addColorStop(0, "#FFFDF4");
-      bg.addColorStop(0.45, hero.colors.robe + "38");
-      bg.addColorStop(1, hero.colors.robe + "78");
+      bg.addColorStop(0, "#FBF5E4");
+      bg.addColorStop(0.5, hero.colors.robe + "2E");
+      bg.addColorStop(1, hero.colors.robe + "5C");
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
-      ctx.save();
-      ctx.translate(cx, cy + R * 0.16);
-      ctx.rotate(t / 5200);
-      ctx.fillStyle = glow + "24";
-      for (let i = 0; i < 12; i++) {
-        ctx.rotate((Math.PI * 2) / 12);
+      // 遠山淡影（兩層墨山 + 朱砂小日）
+      ctx.fillStyle = "rgba(176,58,46,0.82)";
+      ctx.beginPath(); ctx.arc(cx + R * 0.52, cy - R * 0.52, R * 0.13, 0, Math.PI * 2); ctx.fill();
+      for (const [baseY, amp, col] of [[0.34, 0.34, "rgba(70,86,80,0.30)"], [0.52, 0.26, "rgba(52,66,60,0.42)"]] as const) {
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(0, 0); ctx.lineTo(R * 1.25, -R * 0.13); ctx.lineTo(R * 1.25, R * 0.13);
+        ctx.moveTo(cx - R, cy + R * baseY);
+        const peaks = [0.2, 0.85, 0.42, 1, 0.5, 0.78, 0.3];
+        peaks.forEach((pk, i) => {
+          ctx.lineTo(cx - R + ((i + 0.5) / peaks.length) * R * 2, cy + R * baseY - R * amp * pk);
+          ctx.lineTo(cx - R + ((i + 1) / peaks.length) * R * 2, cy + R * baseY - R * amp * 0.18);
+        });
+        ctx.lineTo(cx + R, cy + R); ctx.lineTo(cx - R, cy + R);
         ctx.closePath(); ctx.fill();
       }
-      ctx.restore();
+      // 霧帶
+      ctx.fillStyle = "rgba(251,245,228,0.55)";
+      ctx.beginPath(); ctx.ellipse(cx + Math.sin(t / 2400) * R * 0.12, cy + R * 0.30, R * 0.95, R * 0.13, 0, 0, Math.PI * 2); ctx.fill();
       // 地面光暈
       const ground = ctx.createRadialGradient(cx, cy + R * 0.62, 2, cx, cy + R * 0.62, R * 0.72);
       ground.addColorStop(0, glow + "55");
@@ -88,19 +95,33 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
         ctx.beginPath(); ctx.arc(px, py, 1.4 + (i % 3) * 0.55, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
-      // 雙層飾環（外環虛線旋轉）
-      ctx.strokeStyle = hero.colors.robe + "CC";
-      ctx.lineWidth = 2.6;
-      ctx.beginPath(); ctx.arc(cx, cy, R - 1.2, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = glow + "99";
-      ctx.lineWidth = 1.7;
-      ctx.setLineDash([5, 6]);
-      ctx.lineDashOffset = -t / 46;
-      ctx.beginPath(); ctx.arc(cx, cy, R - 5.2, 0, Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = "rgba(255,255,255,0.72)";
-      ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.arc(cx, cy, R - 8.6, Math.PI * 1.08, Math.PI * 1.58); ctx.stroke();
+      // 圓相墨環（筆壓漸變、未閉合）+ 勢力色細環
+      ctx.lineCap = "round";
+      for (let i = 0; i < 40; i++) {
+        const a0 = -t / 9000 + (i / 40) * Math.PI * 2 * 0.88;
+        const a1 = -t / 9000 + ((i + 1) / 40) * Math.PI * 2 * 0.88;
+        const press = Math.sin((i / 40) * Math.PI);
+        ctx.strokeStyle = `rgba(43,38,32,${0.28 + press * 0.55})`;
+        ctx.lineWidth = 1 + press * 3.4;
+        ctx.beginPath(); ctx.arc(cx, cy, R - 2.4, a0, a1); ctx.stroke();
+      }
+      ctx.strokeStyle = glow + "AA";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(cx, cy, R - 7.6, 0, Math.PI * 2); ctx.stroke();
+      // 姓氏朱砂印章
+      const sealS = Math.max(17, R * 0.34);
+      const sealX = cx + R * 0.60, sealY = cy + R * 0.56;
+      ctx.save();
+      ctx.translate(sealX, sealY); ctx.rotate(-0.045);
+      ctx.fillStyle = "#B03A2E";
+      ctx.beginPath(); ctx.roundRect(-sealS / 2, -sealS / 2, sealS, sealS, 3.5); ctx.fill();
+      ctx.strokeStyle = "rgba(251,243,224,0.7)"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.roundRect(-sealS / 2 + 2.2, -sealS / 2 + 2.2, sealS - 4.4, sealS - 4.4, 2.4); ctx.stroke();
+      ctx.fillStyle = "#FBF3E0";
+      ctx.font = `${Math.round(sealS * 0.72)}px "Ma Shan Zheng", "Noto Serif TC", serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(hero.name.slice(0, 1), 0, 1.5);
+      ctx.restore();
       // 武將本體（定期揮武姿勢）
       const cycle = (t % 3400) / 3400;
       const attack = cycle < 0.16 ? 1 - cycle / 0.16 : 0;
@@ -141,19 +162,18 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // 天空
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      if (fortress) { sky.addColorStop(0, "#E8B48C"); sky.addColorStop(0.55, "#F2D3AC"); sky.addColorStop(1, "#E4C49A"); }
-      else { sky.addColorStop(0, "#BFE3F2"); sky.addColorStop(0.55, "#EAF6E4"); sky.addColorStop(1, "#F6EBC8"); }
+      if (fortress) { sky.addColorStop(0, "#EFE0C4"); sky.addColorStop(0.55, "#F3E7CE"); sky.addColorStop(1, "#E9D9B8"); }
+      else { sky.addColorStop(0, "#F3EAD2"); sky.addColorStop(0.55, "#F7EFDA"); sky.addColorStop(1, "#EFE3C6"); }
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
       // 太陽 + 光暈
       const sunX = fortress ? W * 0.80 : W * 0.16, sunY = 27;
-      const sunG = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, 44);
-      sunG.addColorStop(0, "rgba(255,243,200,0.95)");
-      sunG.addColorStop(0.35, "rgba(248,217,140,0.55)");
-      sunG.addColorStop(1, "rgba(248,217,140,0)");
-      ctx.fillStyle = sunG; ctx.beginPath(); ctx.arc(sunX, sunY, 44, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#FFF3D6"; ctx.beginPath(); ctx.arc(sunX, sunY, 13, 0, Math.PI * 2); ctx.fill();
+      const sunG = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, 40);
+      sunG.addColorStop(0, "rgba(176,58,46,0.30)");
+      sunG.addColorStop(1, "rgba(176,58,46,0)");
+      ctx.fillStyle = sunG; ctx.beginPath(); ctx.arc(sunX, sunY, 40, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#B03A2E"; ctx.beginPath(); ctx.arc(sunX, sunY, 12.5, 0, Math.PI * 2); ctx.fill();
       // 雲
-      ctx.fillStyle = "rgba(255,255,255,0.82)";
+      ctx.fillStyle = "rgba(251,245,228,0.85)";
       for (let i = 0; i < 3; i++) {
         const cx = ((i * 137 + t / (46 + i * 13)) % (W + 110)) - 55;
         const cy = 18 + i * 13;
@@ -164,13 +184,13 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
         ctx.fill();
       }
       // 遠山
-      ctx.fillStyle = fortress ? "rgba(150,116,96,0.55)" : "rgba(126,164,140,0.55)";
+      ctx.fillStyle = fortress ? "rgba(104,88,70,0.42)" : "rgba(84,106,92,0.40)";
       ctx.beginPath();
       ctx.moveTo(0, 78);
       ctx.lineTo(52, 42); ctx.lineTo(104, 72); ctx.lineTo(158, 36);
       ctx.lineTo(216, 70); ctx.lineTo(272, 44); ctx.lineTo(W, 74);
       ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = fortress ? "rgba(122,92,74,0.42)" : "rgba(102,142,112,0.42)";
+      ctx.fillStyle = fortress ? "rgba(80,66,52,0.48)" : "rgba(62,84,70,0.48)";
       ctx.beginPath();
       ctx.moveTo(0, 92); ctx.lineTo(78, 58); ctx.lineTo(150, 88); ctx.lineTo(232, 54); ctx.lineTo(W, 90);
       ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
@@ -223,11 +243,11 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
           const ty = 116;
           ctx.fillStyle = "#7A5A3E"; ctx.fillRect(tx - 3.4 * ts, ty - 24 * ts, 6.8 * ts, 24 * ts);
           const sway = Math.sin(t / 700 + tx) * 1.4;
-          for (const [bx, by, br, col] of [[0, -42, 22, "#7FA37E"], [-15, -32, 15, "#93B58E"], [15, -33, 16, "#86AC80"]] as const) {
+          for (const [bx, by, br, col] of [[0, -42, 22, "#6E8A6A"], [-15, -32, 15, "#86A37E"], [15, -33, 16, "#75926E"]] as const) {
             ctx.fillStyle = col;
             ctx.beginPath(); ctx.arc(tx + bx * ts + sway, ty + by * ts, br * ts, 0, Math.PI * 2); ctx.fill();
           }
-          ctx.fillStyle = "rgba(214,238,196,0.55)";
+          ctx.fillStyle = "rgba(240,238,214,0.5)";
           ctx.beginPath(); ctx.ellipse(tx - 7 * ts + sway, ty - 50 * ts, 9 * ts, 5 * ts, -0.5, 0, Math.PI * 2); ctx.fill();
         }
         flag(196, 116, map.accent ?? "#E8C84A", "黃", 1.05);
@@ -235,7 +255,7 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
         // 城牆 + 塔樓
         const wallY = 112;
         const wallG = ctx.createLinearGradient(0, 58, 0, wallY);
-        wallG.addColorStop(0, "#C9B896"); wallG.addColorStop(1, "#8A7A5F");
+        wallG.addColorStop(0, "#C4B294"); wallG.addColorStop(1, "#7E6E56");
         ctx.fillStyle = wallG;
         ctx.fillRect(18, 72, W - 36, wallY - 72);
         ctx.strokeStyle = "rgba(110,94,72,0.45)"; ctx.lineWidth = 1.6;
@@ -272,10 +292,10 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
           }
           ctx.fillStyle = "#FFE8B8";
           ctx.beginPath(); ctx.roundRect(tx - 4.5, 60, 9, 15, 4.5); ctx.fill();
-          flag(tx, 48, "#C65D4E", "虎", 0.92);
+          flag(tx, 48, "#B03A2E", "虎", 0.92);
         }
-        flag(W / 2 - 58, 76, "#C65D4E", "董", 0.95);
-        flag(W / 2 + 58, 76, "#C65D4E", "董", 0.95);
+        flag(W / 2 - 58, 76, "#B03A2E", "董", 0.95);
+        flag(W / 2 + 58, 76, "#B03A2E", "董", 0.95);
         // 火盆光點
         for (const fx of [104, W - 104]) {
           const flick = Math.sin(t / 110 + fx) * 1.6;
@@ -347,6 +367,17 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  // 主選單 BGM（CC0 中國風）：首次點擊/按鍵後開始，之後進出遊戲自動切換
+  useEffect(() => {
+    const start = () => { if (!inGame) audio.startMenuBgm(); };
+    window.addEventListener("pointerdown", start);
+    window.addEventListener("keydown", start);
+    return () => {
+      window.removeEventListener("pointerdown", start);
+      window.removeEventListener("keydown", start);
+    };
+  }, [inGame]);
 
   // 存檔寫入序列化，避免連續 persist（解鎖＋結算等）互相覆蓋或戰績順序錯亂
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -438,7 +469,7 @@ export function App() {
         hero={hero}
         map={map}
         profile={profile}
-        onExit={() => setInGame(false)}
+        onExit={() => { setInGame(false); audio.startMenuBgm(); }}
         onRunEnd={handleRunEnd}
         onToggleMute={toggleMute}
       />
@@ -472,17 +503,12 @@ export function App() {
           </button>
         </div>
 
-        <h1 className="anim-title mt-4 text-center text-4xl font-black tracking-wide" style={{ filter: "drop-shadow(0 3px 5px rgba(122,102,72,0.30))" }}>
-          <span className="anim-wiggle inline-block">⚔️</span>{" "}
-          <span style={{ background: "linear-gradient(180deg,#43564C,#26332D 58%,#5C3A2E)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>三國倖存者</span>{" "}
-          <span className="anim-wiggle inline-block">🐉</span>
+        <h1 className="anim-title font-brush mt-4 text-center text-[52px] leading-tight text-[var(--ink)]" style={{ textShadow: "0 2px 0 rgba(251,245,228,0.65), 0 5px 14px rgba(90,76,52,0.28)" }}>
+          三國倖存者
+          <span className="seal ml-3 align-middle text-[19px]" style={{ width: 46, height: 46 }} aria-hidden="true">水墨<br />戰記</span>
         </h1>
-        <div className="mx-auto mt-2 flex max-w-xs items-center gap-2" aria-hidden="true">
-          <span className="h-[3px] flex-1 rounded-full bg-gradient-to-r from-transparent via-[#D9A441] to-[#C65D4E]" />
-          <span className="text-sm">✦</span>
-          <span className="h-[3px] flex-1 rounded-full bg-gradient-to-l from-transparent via-[#D9A441] to-[#C65D4E]" />
-        </div>
-        <p className="mt-1.5 text-center font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！</p>
+        <div className="ink-divider mx-auto mt-2 max-w-sm" aria-hidden="true" />
+        <p className="font-serif-tc mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！</p>
 
         {notice && (
           <div role="status" className="anim-pop mt-3 rounded-2xl bg-[#FFF3D6] px-4 py-3 text-center font-bold text-[#7A5A14] ring-1 ring-[#E8D9A8]">
@@ -494,7 +520,7 @@ export function App() {
 
         {tab === "battle" && (
           <>
-            <h2 className="mb-2 mt-6 text-2xl font-black">🎭 選擇武將</h2>
+            <h2 className="mb-2 mt-6 font-serif-tc text-2xl font-black">🎭 選擇武將</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {HEROES.map((h) => {
                 const unlocked = profile.unlocked.includes(h.id);
@@ -504,8 +530,8 @@ export function App() {
                     aria-label={`選擇武將 ${h.name}${unlocked ? "" : `，尚未解鎖，${h.unlockCost} 金幣`}`}
                     className={`panel-gloss relative overflow-hidden rounded-3xl p-3 text-center ring-2 transition duration-200 ${selected ? "ring-[var(--accent)] scale-[1.025] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
                     style={{ background: `linear-gradient(168deg, ${h.colors.robe}30, var(--surface) 52%, ${h.visual?.glow ?? h.colors.accent}26)`, boxShadow: selected ? `0 14px 30px ${h.colors.robe}55, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
-                    <span className="absolute left-2.5 top-2.5 rounded-full px-2 py-0.5 text-xs font-black text-white shadow" style={{ background: h.colors.accent }}>{h.faction}</span>
-                    {selected && <span className="absolute right-2.5 top-2.5 text-lg" aria-hidden="true">⭐</span>}
+                    <span className="seal absolute left-2.5 top-2.5 text-base" style={{ width: 30, height: 30, background: `linear-gradient(150deg, ${h.colors.accent}, ${h.colors.accent}CC)` }}>{h.faction}</span>
+                    {selected && <span className="seal absolute right-2.5 top-2.5 text-sm" style={{ width: 30, height: 30 }} aria-hidden="true">戰</span>}
                     <div className="flex justify-center"><HeroPortrait hero={h} size={92} locked={!unlocked} /></div>
                     <div className="mt-1 text-xl font-black">{h.icon} {h.name}</div>
                     <div className="text-sm text-[var(--dim)]">{h.title}・{h.faction}</div>
@@ -561,7 +587,7 @@ export function App() {
               )}
             </div>
 
-            <h2 className="mb-2 mt-6 text-2xl font-black">🗺️ 選擇關卡</h2>
+            <h2 className="mb-2 mt-6 font-serif-tc text-2xl font-black">🗺️ 選擇關卡</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {MAPS.map((m) => (
                 <button key={m.id} type="button" onClick={() => { audio.init(); audio.click(); setMapId(m.id); }}
@@ -570,7 +596,7 @@ export function App() {
                   style={{ background: `linear-gradient(155deg, ${m.ground}4D, var(--surface) 62%)`, boxShadow: mapId === m.id ? `0 14px 30px ${m.ground}66, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
                   <span className="relative block overflow-hidden rounded-2xl ring-1 ring-black/10">
                     <MapPreview map={m} />
-                    {mapId === m.id && <span className="absolute right-2 top-2 rounded-full bg-[#C65D4E] px-2.5 py-0.5 text-xs font-black text-white shadow">⭐ 已選擇</span>}
+                    {mapId === m.id && <span className="seal absolute right-2 top-2 px-2 py-1 text-sm">已選擇</span>}
                   </span>
                   <div className="px-1 pb-1 pt-2.5">
                     <div className="text-2xl font-black">{m.icon} {m.name}</div>
@@ -583,8 +609,8 @@ export function App() {
 
             <button type="button" disabled={!heroUnlocked}
               onClick={() => { audio.init(); audio.click(); setInGame(true); }}
-              className="btn-gloss start-glow mt-6 w-full rounded-3xl bg-gradient-to-b from-[#DE7A63] via-[var(--accent)] to-[#A84A3E] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#F2C8B8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
-              {heroUnlocked ? `🚀 ${hero.name} 出陣！` : "🔒 先解鎖這位武將"}
+              className="btn-gloss start-glow font-serif-tc mt-6 w-full rounded-3xl bg-gradient-to-b from-[#C8503F] via-[var(--accent)] to-[#8C2E22] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
+              {heroUnlocked ? `⚔️ ${hero.name} 出陣！` : "🔒 先解鎖這位武將"}
             </button>
             <div className="panel-gloss mt-4 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
               <h3 className="text-lg font-black">🎮 玩法小抄</h3>
@@ -601,7 +627,7 @@ export function App() {
 
         {tab === "shop" && (
           <>
-            <h2 className="mb-1 mt-6 text-2xl font-black">🏋️ 永久強化</h2>
+            <h2 className="font-serif-tc mb-1 mt-6 text-2xl font-black">🏋️ 永久強化</h2>
             <p className="mb-3 text-[var(--dim)]">用局外金幣強化所有武將，效果永久生效。目前 🪙 {profile.coins.toLocaleString()}</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {META_UPGRADES.map((u) => {
@@ -629,7 +655,7 @@ export function App() {
 
         {tab === "achieve" && (
           <>
-            <h2 className="mb-1 mt-6 text-2xl font-black">🏆 成就（{profile.achievements.length}／{ACHIEVEMENTS.length}）</h2>
+            <h2 className="font-serif-tc mb-1 mt-6 text-2xl font-black">🏆 成就（{profile.achievements.length}／{ACHIEVEMENTS.length}）</h2>
             <p className="mb-3 text-[var(--dim)]">達成自動發放金幣獎勵。</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {ACHIEVEMENTS.map((a) => {
@@ -650,7 +676,7 @@ export function App() {
 
         {tab === "records" && (
           <>
-            <h2 className="mb-3 mt-6 text-2xl font-black">📜 戰績紀錄</h2>
+            <h2 className="font-serif-tc mb-3 mt-6 text-2xl font-black">📜 戰績紀錄</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 { icon: "⚔️", label: "總擊殺", value: profile.totalKills.toLocaleString() },
@@ -713,7 +739,7 @@ export function App() {
             <button key={t.id} type="button" onClick={() => { audio.init(); audio.click(); setTab(t.id); }}
               aria-label={`分頁 ${t.label}`} aria-current={tab === t.id ? "page" : undefined}
               className={`flex flex-1 flex-col items-center gap-0.5 py-2 font-black transition ${tab === t.id ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}>
-              <span className={`flex flex-col items-center gap-0.5 rounded-2xl px-2 py-1 transition sm:px-3.5 ${tab === t.id ? "bg-[#FBE3DE] shadow-inner ring-1 ring-[#EFC4B8]" : ""}`}>
+              <span className={`flex flex-col items-center gap-0.5 rounded-2xl px-2 py-1 transition sm:px-3.5 ${tab === t.id ? "bg-[#F3E3D2] shadow-inner ring-1 ring-[#D8B89E]" : ""}`}>
                 <span className="text-2xl leading-none">{t.icon}</span>
                 <span className="whitespace-nowrap text-[13px] leading-tight sm:text-sm">{t.label}</span>
               </span>
@@ -729,7 +755,7 @@ function GuideTab() {
   const code = "overflow-x-auto rounded-2xl bg-[#2E3833] p-4 text-sm leading-relaxed text-[#E8F0E4]";
   return (
     <div className="mt-6 space-y-4">
-      <h2 className="text-2xl font-black">🧩 擴充指南</h2>
+      <h2 className="font-serif-tc text-2xl font-black">🧩 擴充指南</h2>
       <p>本遊戲採<b>資料驅動（registry）架構</b>：核心引擎（迴圈、碰撞、生成、升級、渲染、存檔）與內容定義分離。新增角色／關卡／武器／敵人，<b>只需加一筆宣告式設定</b>，必要時再加一個行為函式，不必改引擎。完整說明也在專案根目錄 <code>EXTENDING.md</code>。</p>
 
       <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
@@ -806,10 +832,21 @@ fire_ox(e, w) {
           <li><code>game/data.ts</code> — 武將／武器／被動／關卡／強化／成就註冊表</li>
           <li><code>game/content.ts</code> — 敵人／Boss／怪潮時間表註冊表</li>
           <li><code>game/engine.ts</code> — 核心引擎＋武器行為註冊表 <code>WEAPON_BEHAVIORS</code></li>
-          <li><code>game/sprites.ts</code> — Q 版角色 Canvas 繪製（visual 註冊 + 敵人精靈快取）</li>
-          <li><code>game/audio.ts</code> — WebAudio 合成音效與 BGM</li>
+          <li><code>game/sprites.ts</code> — 水墨工筆角色 Canvas 繪製（visual 註冊 + 敵人精靈快取）</li>
+          <li><code>game/audio.ts</code> — CC0 音樂音效（主選單／戰鬥／Boss BGM + 取樣音效，合成音備援）</li>
+          <li><code>client/src/assets/audio/</code> — 打包於本地的 MP3 素材；<code>CREDITS.md</code> — 曲名、作者、來源與 CC0 授權記錄</li>
           <li><code>App.tsx</code> — 選單／HUD／結算 UI</li>
           <li><code>api.ts</code> — 存檔：有後端走 <code>./actions</code>，靜態部署自動改 localStorage</li>
+        </ul>
+      </section>
+
+      <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
+        <h3 className="text-xl font-black">🎵 音樂與音效來源（CC0）</h3>
+        <ul className="list-inside space-y-1">
+          <li>🎼 主選單《Oriental Somber》、戰鬥《Asianoriental1》— Tozan（箏／三味線／尺八）</li>
+          <li>🔥 戰鬥《Swordfight》— Kistol；Boss《Battle Theme A》— cynicmusic</li>
+          <li>🗡️ 揮砍 artisticdude／StarNinjas、命中 AntumDeluge、銅鑼寶箱等 rubberduck</li>
+          <li>全部為 CC0 公有領域素材，逐一查證授權後下載打包於本地（不熱連結）；完整記錄見專案根目錄 <code>CREDITS.md</code>。</li>
         </ul>
       </section>
 
@@ -948,19 +985,19 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
   const hpPct = hud ? Math.max(0, (hud.hp / hud.maxHp) * 100) : 100;
   const expPct = hud ? Math.min(100, (hud.exp / hud.expNext) * 100) : 0;
   const rarityColor: Record<Choice["rarity"], string> = {
-    "普通": "#9DB18E", "稀有": "#5B8FB8", "史詩": "#9A6BC9", "傳說": "#E8A23E",
+    "普通": "#7E9470", "稀有": "#4E7A9A", "史詩": "#7A5A9E", "傳說": "#B03A2E",
   };
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#33413B] text-[var(--text)]" style={{ touchAction: "none" }}>
+    <div className="fixed inset-0 overflow-hidden bg-[#E9DFC6] text-[var(--text)]" style={{ touchAction: "none" }}>
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label="遊戲戰場" role="img" />
       {/* 搖桿感應層 */}
       <div className="absolute inset-0" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={onPointerUp} onPointerCancel={onPointerUp} aria-hidden="true" />
       {joyActive && (
         <>
-          <div ref={joyBaseRef} className="pointer-events-none absolute left-0 top-0 z-10 h-28 w-28 rounded-full border-4 border-white/45 bg-white/10 shadow-[inset_0_0_24px_rgba(255,255,255,0.25)] will-change-transform" />
-          <div ref={joyKnobRef} className="pointer-events-none absolute left-0 top-0 z-10 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-white/90 to-white/55 text-xl shadow-lg ring-2 ring-white/70 will-change-transform">🕹️</div>
+          <div ref={joyBaseRef} className="pointer-events-none absolute left-0 top-0 z-10 h-28 w-28 rounded-full border-4 border-[#2B2620]/35 bg-[#FBF5E4]/15 shadow-[inset_0_0_24px_rgba(43,38,32,0.18)] will-change-transform" />
+          <div ref={joyKnobRef} className="pointer-events-none absolute left-0 top-0 z-10 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-[#FBF5E4]/95 to-[#E9DFC6]/80 text-xl shadow-lg ring-2 ring-[#2B2620]/40 will-change-transform">🕹️</div>
         </>
       )}
 
@@ -968,52 +1005,52 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3 pt-safe">
         <div className="mx-auto max-w-3xl">
           {/* 經驗條 */}
-          <div className="bar-gloss mt-2 h-[18px] overflow-hidden rounded-full bg-black/40 shadow-inner ring-2 ring-white/45">
-            <div className="bar-flow relative h-full rounded-full bg-gradient-to-r from-[#2FA898] via-[#5FD8C4] to-[#A8F2E4] transition-all duration-300" style={{ width: `${expPct}%` }} />
+          <div className="bar-gloss mt-2 h-[18px] overflow-hidden rounded-full bg-[#2B2620]/55 shadow-inner ring-2 ring-[#FBF5E4]/70">
+            <div className="bar-flow relative h-full rounded-full bg-gradient-to-r from-[#3E6B5E] via-[#5E9A84] to-[#A8D8C0] transition-all duration-300" style={{ width: `${expPct}%` }} />
           </div>
           <div className="mt-2 flex items-start gap-2">
-            <div className="rounded-2xl bg-gradient-to-b from-[#5C4A2E]/85 to-black/55 px-3 py-1.5 text-white shadow-lg ring-1 ring-[#F2C84B]/70">
+            <div className="rounded-2xl bg-gradient-to-b from-[#3A332A]/90 to-[#241F19]/85 px-3 py-1.5 text-[#FBF3E0] shadow-lg ring-1 ring-[#C9A227]/80">
               <span className="text-lg font-black">⭐ Lv.{hud?.level ?? 1}</span>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="bar-gloss h-7 overflow-hidden rounded-full bg-black/45 shadow-inner ring-2 ring-white/45">
-                <div className={`bar-flow relative h-full rounded-full transition-all duration-300 ${hpPct < 30 ? "hp-low bg-gradient-to-r from-[#C63E2E] via-[#E85D4E] to-[#F28C7A]" : "bg-gradient-to-r from-[#4E9A68] via-[#7FB88E] to-[#B8E4B0]"}`} style={{ width: `${hpPct}%` }} />
+              <div className="bar-gloss h-7 overflow-hidden rounded-full bg-[#2B2620]/55 shadow-inner ring-2 ring-[#FBF5E4]/70">
+                <div className={`bar-flow relative h-full rounded-full transition-all duration-300 ${hpPct < 30 ? "hp-low bg-gradient-to-r from-[#8C2E22] via-[#B03A2E] to-[#D8705C]" : "bg-gradient-to-r from-[#3E6B4F] via-[#5E9A72] to-[#A8D8B0]"}`} style={{ width: `${hpPct}%` }} />
               </div>
               <div className="-mt-7 text-center text-lg font-black text-white" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.75), 0 0 10px rgba(0,0,0,0.35)" }}>
                 ❤️ {hud?.hp ?? "—"} / {hud?.maxHp ?? "—"}
               </div>
             </div>
-            <div className="rounded-2xl bg-black/50 px-3 py-1.5 text-center text-white shadow-lg ring-1 ring-white/35">
+            <div className="rounded-2xl bg-[#2B2620]/70 px-3 py-1.5 text-center text-[#FBF3E0] shadow-lg ring-1 ring-[#FBF5E4]/40">
               <span className="text-lg font-black">⏱️ {fmtTime(hud?.time ?? 0)}</span>
             </div>
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-black/50 px-2.5 py-1 font-black text-white shadow ring-1 ring-white/30">⚔️ {hud?.kills ?? 0}</span>
-            <span className="rounded-full bg-black/50 px-2.5 py-1 font-black text-[#FFE8A8] shadow ring-1 ring-[#F2C84B]/50">🪙 {hud?.coins ?? 0}</span>
+            <span className="rounded-full bg-[#2B2620]/70 px-2.5 py-1 font-black text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/35">⚔️ {hud?.kills ?? 0}</span>
+            <span className="rounded-full bg-[#2B2620]/70 px-2.5 py-1 font-black text-[#F2D98C] shadow ring-1 ring-[#C9A227]/60">🪙 {hud?.coins ?? 0}</span>
             {hud?.weapons.map((w, i) => (
-              <span key={i} title={`${w.name} Lv.${w.level}`} className={`rounded-full px-2 py-1 font-black shadow ring-1 ${w.evolved ? "bg-gradient-to-b from-[#F8E08C] to-[#E8B84B] text-[#5C430A] ring-[#FFF3D6]" : "bg-black/50 text-white ring-white/30"}`}>
+              <span key={i} title={`${w.name} Lv.${w.level}`} className={`rounded-full px-2 py-1 font-black shadow ring-1 ${w.evolved ? "bg-gradient-to-b from-[#F8E08C] to-[#E8B84B] text-[#5C430A] ring-[#FFF3D6]" : "bg-[#2B2620]/70 text-[#FBF3E0] ring-[#FBF5E4]/35"}`}>
                 {w.icon}<span className="text-xs">{w.evolved ? "🌟" : w.level}</span>
               </span>
             ))}
             {hud?.passives.map((p, i) => (
-              <span key={`p${i}`} title={`${p.name} Lv.${p.level}`} className="rounded-full bg-black/40 px-2 py-1 font-bold text-white/95 shadow ring-1 ring-white/20">
+              <span key={`p${i}`} title={`${p.name} Lv.${p.level}`} className="rounded-full bg-[#2B2620]/55 px-2 py-1 font-bold text-[#FBF3E0]/95 shadow ring-1 ring-[#FBF5E4]/25">
                 {p.icon}<span className="text-xs">{p.level}</span>
               </span>
             ))}
             <span className="pointer-events-auto ml-auto flex gap-1.5">
               <button type="button" onClick={onToggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
-                className="rounded-full bg-black/50 px-3 py-1.5 text-lg text-white shadow ring-1 ring-white/35">{profile.muted ? "🔇" : "🔊"}</button>
+                className="rounded-full bg-[#2B2620]/70 px-3 py-1.5 text-lg text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/40">{profile.muted ? "🔇" : "🔊"}</button>
               <button type="button" onClick={togglePause} aria-label="暫停遊戲"
-                className="rounded-full bg-black/50 px-3 py-1.5 text-lg font-black text-white shadow ring-1 ring-white/35">⏸️</button>
+                className="rounded-full bg-[#2B2620]/70 px-3 py-1.5 text-lg font-black text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/40">⏸️</button>
             </span>
           </div>
           {hud?.boss && (
             <div className="anim-pop mt-2">
-              <div className="mx-auto w-fit rounded-full bg-gradient-to-b from-[#5C2E35]/90 to-black/60 px-4 py-0.5 text-center text-lg font-black text-[#FFE8D6] shadow-lg ring-1 ring-[#F2C84B]/80" style={{ textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
+              <div className="font-serif-tc mx-auto w-fit rounded-full bg-gradient-to-b from-[#4A2620]/92 to-[#241F19]/88 px-4 py-0.5 text-center text-lg font-black text-[#FBF3E0] shadow-lg ring-1 ring-[#C9A227]/80" style={{ textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
                 👹 {hud.boss.name}
               </div>
-              <div className="bar-gloss mt-1 h-6 overflow-hidden rounded-full bg-black/60 shadow-inner ring-2 ring-[#E88C7A]">
-                <div className="bar-flow relative h-full bg-gradient-to-r from-[#96453A] via-[#C65D4E] to-[#F2A65A] transition-all duration-200"
+              <div className="bar-gloss mt-1 h-6 overflow-hidden rounded-full bg-[#2B2620]/65 shadow-inner ring-2 ring-[#B03A2E]">
+                <div className="bar-flow relative h-full bg-gradient-to-r from-[#7A2A20] via-[#B03A2E] to-[#D88C5A] transition-all duration-200"
                   style={{ width: `${Math.max(0, (hud.boss.hp / hud.boss.maxHp) * 100)}%` }} />
               </div>
             </div>
@@ -1024,18 +1061,18 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
       {/* 橫幅 */}
       {banner && (
         <div key={banner.key} className="anim-banner pointer-events-none absolute inset-x-0 top-[24%] z-30 text-center">
-          <div className="inline-block rounded-3xl bg-gradient-to-b from-[#4A5A52]/92 to-[#2E3833]/92 px-8 py-3.5 shadow-2xl ring-2 ring-[#F2D98C]" style={{ boxShadow: "0 18px 44px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.35), inset 0 0 0 4px rgba(242,217,140,0.22)" }}>
-            <div className="text-3xl font-black text-[#FFF3D6]" style={{ textShadow: "0 2px 8px rgba(0,0,0,0.55)" }}>{banner.text}</div>
-            {banner.sub && <div className="font-bold text-white/85">{banner.sub}</div>}
+          <div className="inline-block rounded-2xl bg-gradient-to-b from-[#3A332A]/95 to-[#241F19]/95 px-8 py-3.5 shadow-2xl ring-2 ring-[#C9A227]" style={{ boxShadow: "0 18px 44px rgba(35,29,24,0.45), inset 0 0 0 4px rgba(201,162,39,0.20)" }}>
+            <div className="font-brush text-4xl text-[#FBF3E0]" style={{ textShadow: "0 2px 8px rgba(0,0,0,0.55)" }}>{banner.text}</div>
+            {banner.sub && <div className="font-serif-tc font-bold text-[#E9DFC6]/90">{banner.sub}</div>}
           </div>
         </div>
       )}
 
       {/* 升級三選一 */}
       {choices && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1E1A16]/70 p-4">
           <div className="w-full max-w-2xl">
-            <h2 className="anim-pop mb-1 text-center text-4xl font-black text-[#FFF3D6]" style={{ textShadow: "0 3px 10px rgba(0,0,0,0.6)" }}>
+            <h2 className="anim-pop font-brush mb-1 text-center text-5xl text-[#FBF3E0]" style={{ textShadow: "0 3px 10px rgba(0,0,0,0.6)" }}>
               ⭐ 升級！Lv.{hud?.level}
             </h2>
             <p className="mb-4 text-center font-bold text-white/85">選擇一項強化（鍵盤 1／2／3 也可以）</p>
@@ -1047,7 +1084,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
                   style={{ ["--tw-ring-color" as string]: rarityColor[c.rarity], animationDelay: `${i * 70}ms`, background: `linear-gradient(168deg, ${rarityColor[c.rarity]}2E, var(--surface) 48%, ${rarityColor[c.rarity]}1F)`, boxShadow: `0 18px 40px ${rarityColor[c.rarity]}55, 0 6px 16px rgba(0,0,0,0.28)` }}>
                   <span className="absolute inset-x-0 top-0 h-2" style={{ background: `linear-gradient(90deg, transparent, ${rarityColor[c.rarity]}, transparent)` }} aria-hidden="true" />
                   <div className="mx-auto flex h-[76px] w-[76px] items-center justify-center rounded-full text-5xl shadow-inner ring-2" style={{ background: `radial-gradient(circle at 35% 28%, #FFFDF4, ${rarityColor[c.rarity]}44 72%)`, ["--tw-ring-color" as string]: `${rarityColor[c.rarity]}88` }}>{c.icon}</div>
-                  <div className="mt-1 text-2xl font-black">{c.title}</div>
+                  <div className="font-serif-tc mt-1 text-2xl font-black">{c.title}</div>
                   <div className="mt-1 inline-block rounded-full px-2.5 py-0.5 text-sm font-black text-white" style={{ background: rarityColor[c.rarity] }}>
                     {c.rarity}・{c.tag}
                   </div>
@@ -1068,10 +1105,10 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
 
       {/* 暫停 */}
       {paused && !choices && !result && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1E1A16]/70 p-4">
           <div className="anim-pop panel-gloss w-full max-w-sm rounded-3xl bg-[var(--surface)] p-6 text-center ring-2 ring-[#E8D9A8]">
             <div className="anim-floaty text-5xl">⏸️</div>
-            <h2 className="mt-1 text-3xl font-black">暫停中</h2>
+            <h2 className="font-brush mt-1 text-4xl">暫停中</h2>
             <p className="mt-1 text-[var(--dim)]">{hero.icon} {hero.name}・{map.icon} {map.name}・⏱️ {fmtTime(hud?.time ?? 0)}・⚔️ {hud?.kills ?? 0} 殺</p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
               {hud?.weapons.map((w, i) => (
@@ -1093,11 +1130,11 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
 
       {/* 結算 */}
       {result && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1E1A16]/70 p-4">
           <div className="anim-pop panel-gloss w-full max-w-md rounded-3xl p-6 text-center ring-2 ring-[#E8D9A8]"
             style={{ background: result.victory ? "linear-gradient(165deg,#FFF6DC,var(--surface) 46%,#FBEBC0)" : "linear-gradient(165deg,#F2E8E4,var(--surface) 48%,#E8DFC8)" }}>
             <div className="anim-floaty text-6xl">{result.victory ? "🏆" : "💀"}</div>
-            <h2 className="mt-1 text-4xl font-black">{result.victory ? "大獲全勝！" : "力戰而亡"}</h2>
+            <h2 className="font-brush mt-1 text-5xl">{result.victory ? "大獲全勝！" : "力戰而亡"}</h2>
             <p className="mt-1 text-[var(--dim)]">
               {hero.icon} {hero.name} 於 {map.icon} {map.name}
               {result.victory ? ` 擊敗 ${map.bossName}，名垂青史！` : " 的傳說暫告一段落…"}
@@ -1126,7 +1163,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
                 </div>
               </div>
             )}
-            <button type="button" onClick={onExit} className="btn-gloss mt-5 w-full rounded-2xl bg-gradient-to-b from-[#DE7A63] to-[#A84A3E] px-4 py-3.5 text-2xl font-black text-[var(--on-accent)] shadow-lg">
+            <button type="button" onClick={onExit} className="btn-gloss font-serif-tc mt-5 w-full rounded-2xl bg-gradient-to-b from-[#C8503F] to-[#8C2E22] px-4 py-3.5 text-2xl font-black text-[var(--on-accent)] shadow-lg">
               🏠 回到主選單
             </button>
           </div>

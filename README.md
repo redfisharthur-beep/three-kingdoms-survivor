@@ -1,6 +1,6 @@
 # ⚔️ 三國倖存者（Three Kingdoms Survivor）
 
-一款三國人物主題的倖存者類（Vampire Survivors-like）動作遊戲：操控 Q 版武將在怪潮中走位、撿經驗寶石升級組流派，撐過約 15 分鐘並擊敗最終 Boss。
+一款三國人物主題的倖存者類（Vampire Survivors-like）動作遊戲：操控水墨風武將在怪潮中走位、撿經驗寶石升級組流派，撐過約 15 分鐘並擊敗最終 Boss。
 
 同一份程式碼可跑在兩個地方：
 
@@ -16,7 +16,7 @@
 - **2 張關卡**：黃巾之亂（最終 Boss 張寶）、虎牢關（最終 Boss 董卓）；7 分鐘中 Boss 華雄，怪潮節奏逐分鐘增強
 - **9 種敵人**（追擊／射擊／衝刺／坦克／投石／蛇行／召喚／重擊）＋精英寶箱、磁鐵、炸彈拾取
 - **局外系統**：金幣、永久強化商店、成就、戰績紀錄
-- **操作**：WASD／方向鍵，手機拖曳虛擬搖桿；武器自動攻擊；合成音效與 BGM 可靜音
+- **操作**：WASD／方向鍵，手機拖曳虛擬搖桿；武器自動攻擊；CC0 中國風熱血 BGM（主選單／戰鬥／Boss）與取樣音效可靜音
 
 ## 🧩 擴充架構
 
@@ -27,8 +27,9 @@
 - `client/src/game/data.ts` — 武將／武器／被動／關卡／強化／成就註冊表
 - `client/src/game/content.ts` — 敵人／Boss／怪潮時間表註冊表
 - `client/src/game/engine.ts` — 核心引擎＋武器行為註冊表 `WEAPON_BEHAVIORS`
-- `client/src/game/sprites.ts` — Canvas Q 版角色繪製（資料驅動美術）
-- `client/src/game/audio.ts` — WebAudio 合成音效與 BGM（無外部音檔）
+- `client/src/game/sprites.ts` — Canvas 水墨工筆角色繪製（資料驅動美術）
+- `client/src/game/audio.ts` — CC0 音樂音效播放（BGM 輪播/淡化、取樣音效、合成備援）
+- `client/src/assets/audio/` — 本地打包的 CC0 MP3；來源與授權見 `CREDITS.md`
 - `client/src/api.ts` — 存檔：有後端走 `./actions`，靜態部署自動改 `localStorage`
 - `server/src/actions.ts` — Muse 空間版存檔後端（Cloudflare 版不需要）
 

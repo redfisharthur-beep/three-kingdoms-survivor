@@ -11,8 +11,8 @@
 | `client/src/game/data.ts` | 武將 `HEROES`、武器 `WEAPONS`、被動 `PASSIVES`、關卡 `MAPS`、永久強化 `META_UPGRADES`、成就 `ACHIEVEMENTS` 註冊表 |
 | `client/src/game/content.ts` | 敵人 `ENEMIES`、Boss `BOSSES`、怪潮時間表 `TIMELINE` 註冊表 |
 | `client/src/game/engine.ts` | 核心引擎（迴圈/碰撞/生成/升級/渲染/打擊感）＋武器行為註冊表 `WEAPON_BEHAVIORS` |
-| `client/src/game/sprites.ts` | Q 版角色 Canvas 繪製（依 `style` + `colors` + `visual`；一般敵人預渲染快取） |
-| `client/src/game/audio.ts` | WebAudio 合成音效與五聲音階 BGM（無外部音檔） |
+| `client/src/game/sprites.ts` | 水墨工筆角色 Canvas 繪製（依 `style` + `colors` + `visual`；一般敵人預渲染快取） |
+| `client/src/game/audio.ts` | CC0 BGM（主選單/戰鬥/Boss）與取樣音效，素材在 `client/src/assets/audio/`，授權見 `CREDITS.md` |
 | `client/src/App.tsx` | 選單 / HUD / 升級三選一 / 結算 UI |
 | `client/src/api.ts` | 存檔讀寫（`getSave` / `updateSave`）：有後端走 `./actions`，靜態部署（Cloudflare Pages）自動改 localStorage |
 | `server/src/actions.ts` | Muse 空間版存檔後端，資料落空間 DB（Cloudflare 版不需要，見 README.md 部署說明） |

@@ -364,7 +364,7 @@ export class Engine {
       const fortress = (this.map.theme ?? (this.map.id === "hulao" ? "fortress" : "field")) === "fortress";
       const ax = this.px + rand(-520, 520), ay = this.py + rand(-420, 320);
       if (fortress) this.spawnParticle(ax, ay, rand(-16, 26), rand(-42, -18), rand(1.6, 2.8), rand(1.8, 3.2), Math.random() < 0.5 ? "#F2A65A" : "#F8D98C", -12, "spark");
-      else this.spawnParticle(ax, ay, rand(-34, -8), rand(8, 30), rand(2.2, 3.6), rand(3.2, 5.4), ["#F2B8CC", "#A9C7A2", "#F8E6A0"][Math.floor(Math.random() * 3)]!, 4, "leaf");
+      else this.spawnParticle(ax, ay, rand(-34, -8), rand(8, 30), rand(2.2, 3.6), rand(3.2, 5.4), ["#E8A2B8", "#8FA998", "#B03A2E", "#E8DCC0"][Math.floor(Math.random() * 4)]!, 4, "leaf");
     }
     this.gemComboT -= dt; if (this.gemComboT <= 0) this.gemCombo = 0;
     if (this.regen > 0) this.hp = Math.min(this.maxHp, this.hp + this.regen * dt);
@@ -586,7 +586,7 @@ export class Engine {
     const burst = e.boss ? 60 : e.elite ? 30 : 10;
     for (let i = 0; i < burst; i++) {
       const a = Math.random() * TAU, sp = rand(40, e.boss ? 340 : 200);
-      this.spawnParticle(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp - 40, rand(0.35, 0.8), rand(2.5, 6), [e.def.color, "#FFF3D6", "#F2B84B"][i % 3]!, 320, i % 4 === 0 ? "star" : "circle");
+      this.spawnParticle(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp - 40, rand(0.35, 0.8), rand(2.5, 6), [e.def.color, "#2B2620", "#B03A2E", "#FFF3D6"][i % 4]!, 320, i % 4 === 0 ? "star" : "circle");
     }
     // 擊殺消散：魂火上升 + 煙霧；精英/Boss 加衝擊波
     const soulN = e.boss ? 22 : e.elite ? 13 : 4;
@@ -607,6 +607,7 @@ export class Engine {
     const coinChance = e.boss ? 1 : e.elite ? 1 : 0.09;
     if (Math.random() < coinChance) this.dropPickup(e.x + rand(-14, 14), e.y + rand(-10, 10), "coin", e.boss ? 150 : e.elite ? 40 : Math.round(rand(2, 6)));
     if (e.elite || (e.boss && !(e as Enemy & { isFinal?: boolean }).isFinal)) this.dropPickup(e.x, e.y, "chest", 1);
+    if (e.boss && !(e as Enemy & { isFinal?: boolean }).isFinal) audio.resumeBattleBgm();
     else if (Math.random() < 0.006) this.dropPickup(e.x, e.y, "meat", 30);
     else if (Math.random() < 0.003) this.dropPickup(e.x, e.y, "magnet", 1);
     else if (Math.random() < 0.002) this.dropPickup(e.x, e.y, "bomb", 1);
@@ -1564,8 +1565,12 @@ export class Engine {
       c.moveTo(0, 0);
       c.arc(0, 0, s.radius, -s.arc / 2, s.arc / 2);
       c.closePath(); c.fill();
+      // 墨芯筆觸（濃墨弧，飛白感）
+      c.strokeStyle = `rgba(43,38,32,${0.30 * a})`;
+      c.lineWidth = 10; c.lineCap = "round";
+      c.beginPath(); c.arc(0, 0, s.radius * 0.90, -s.arc / 2 + 0.10, s.arc / 2 - 0.16); c.stroke();
       // 明亮刃口弧線
-      c.strokeStyle = `rgba(255,255,255,${0.78 * a})`;
+      c.strokeStyle = `rgba(255,252,240,${0.82 * a})`;
       c.lineWidth = 3.4; c.lineCap = "round";
       c.beginPath(); c.arc(0, 0, s.radius * 0.94, -s.arc / 2 + 0.06, s.arc / 2 - 0.06); c.stroke();
       c.strokeStyle = s.color + Math.round(a * 190).toString(16).padStart(2, "0");
@@ -1964,7 +1969,7 @@ export class Engine {
       const crit = t.text.endsWith("!");
       const pop = 1 + Math.max(0, t.life - 0.52) * (crit ? 1.5 : 1.05);
       c.globalAlpha = Math.min(1, t.life * 2.8);
-      c.font = `900 ${Math.round(t.size * pop)}px "Zen Maru Gothic", "Noto Sans TC", sans-serif`;
+      c.font = `900 ${Math.round(t.size * pop)}px "Noto Serif TC", "Zen Maru Gothic", serif`;
       c.strokeStyle = crit ? "rgba(122,66,20,0.88)" : "rgba(51,65,59,0.78)";
       c.lineWidth = crit ? 5 : 3.8;
       c.lineJoin = "round";
@@ -2094,9 +2099,9 @@ export class Engine {
       y -= 210;
       const rx = 190 + seedX * 190, ry = rx * 0.34;
       const g = c.createRadialGradient(x, y, 8, x, y, rx);
-      g.addColorStop(0, "rgba(74,92,80,0.13)");
-      g.addColorStop(0.68, "rgba(74,92,80,0.07)");
-      g.addColorStop(1, "rgba(74,92,80,0)");
+      g.addColorStop(0, "rgba(64,72,84,0.14)");
+      g.addColorStop(0.68, "rgba(64,72,84,0.07)");
+      g.addColorStop(1, "rgba(64,72,84,0)");
       c.save(); c.translate(x, y); c.scale(1, ry / rx); c.translate(-x, -y);
       c.fillStyle = g; c.beginPath(); c.arc(x, y, rx, 0, TAU); c.fill();
       c.restore();
@@ -2107,12 +2112,12 @@ export class Engine {
     // 依戰局時間的色調：晨光 → 日間 → 黃昏 → 決戰夜色
     const min = this.time / 60;
     const stops: [number, [number, number, number], number][] = [
-      [0, [255, 214, 160], 0.13],
-      [3.5, [255, 240, 205], 0.05],
-      [8, [255, 205, 150], 0.10],
-      [11.5, [238, 160, 140], 0.15],
-      [13.5, [120, 105, 165], 0.17],
-      [15, [82, 78, 140], 0.20],
+      [0, [248, 220, 170], 0.12],
+      [3.5, [250, 242, 218], 0.04],
+      [8, [242, 205, 155], 0.09],
+      [11.5, [205, 120, 92], 0.15],
+      [13.5, [88, 92, 122], 0.19],
+      [15, [52, 58, 84], 0.24],
     ];
     let col = stops[stops.length - 1]![1], alpha = stops[stops.length - 1]![2];
     for (let i = 0; i < stops.length - 1; i++) {
@@ -2167,8 +2172,8 @@ export class Engine {
     }
     // 常駐暗角
     const vigBase = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.78);
-    vigBase.addColorStop(0, "rgba(43,54,45,0)");
-    vigBase.addColorStop(1, "rgba(43,54,45,0.20)");
+    vigBase.addColorStop(0, "rgba(35,29,24,0)");
+    vigBase.addColorStop(1, "rgba(35,29,24,0.24)");
     c.fillStyle = vigBase; c.fillRect(0, 0, W, H);
     // 受傷 / 低血量暈影
     const lowHp = this.hp < this.maxHp * 0.3 && !this.over;
@@ -2187,7 +2192,7 @@ export class Engine {
         c.fillStyle = "rgba(28,30,34,0.92)";
         c.fillRect(0, 0, W, barH);
         c.fillRect(0, H - barH, W, barH);
-        c.fillStyle = "rgba(242,200,75,0.85)";
+        c.fillStyle = "rgba(176,58,46,0.9)";
         c.fillRect(0, barH - 2, W, 2);
         c.fillRect(0, H - barH, W, 2);
       }
@@ -2222,6 +2227,23 @@ export class Engine {
         c.save(); c.translate(cx, cy); c.scale(1, 0.62); c.translate(-cx, -cy);
         c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.fill();
         c.restore();
+        // 遠山淡影：大色斑內淡墨山脊皴線（留白中的山水意象，確定性、零額外狀態）
+        if (h > 0.42 && this.quality < 2) {
+          c.strokeStyle = fortress ? "rgba(90,74,56,0.20)" : "rgba(70,92,74,0.22)";
+          c.lineWidth = 2.2; c.lineCap = "round"; c.lineJoin = "round";
+          for (let ridge = 0; ridge < 2; ridge++) {
+            const baseY = cy + ridge * 26 - 8;
+            const amp = 34 - ridge * 10;
+            c.beginPath();
+            c.moveTo(cx - r * 0.72, baseY);
+            for (let i = 1; i <= 5; i++) {
+              const fx = cx - r * 0.72 + (i / 5) * r * 1.44;
+              const fy = baseY - (i % 2 === 1 ? amp * (0.55 + hash2(gx * 7 + i, gy + ridge) * 0.6) : amp * 0.14);
+              c.lineTo(fx, fy);
+            }
+            c.stroke();
+          }
+        }
       }
     }
     // 道路（世界座標固定間距，捲動時形成地標感）
@@ -2272,7 +2294,7 @@ export class Engine {
       for (let gy = y0; gy <= y1; gy++) {
         const x = gx * tile - camX, y = gy * tile - camY;
         if ((gx + gy) % 2 === 0) {
-          c.fillStyle = this.map.ground2 + (fortress ? "26" : "3D");
+          c.fillStyle = this.map.ground2 + (fortress ? "16" : "20");
           c.fillRect(x, y, tile, tile);
         }
         if (fortress) {
@@ -2293,11 +2315,11 @@ export class Engine {
               c.lineTo(tx + (hx - 0.5) * 26, ty + 15 + hy * 8);
               c.stroke();
             } else {
-              c.fillStyle = hx > 0.4 ? "rgba(138,122,95,0.34)" : "rgba(232,220,200,0.22)";
+              c.fillStyle = hx > 0.4 ? "rgba(96,84,66,0.36)" : "rgba(232,220,200,0.22)";
               c.beginPath(); c.ellipse(tx, ty, 2.4 + hx * 3.4, 1.7 + hy * 2.2, hx * 3, 0, TAU); c.fill();
             }
           } else {
-            c.strokeStyle = hx > 0.45 ? "rgba(110,148,96,0.55)" : "rgba(140,175,120,0.50)";
+            c.strokeStyle = hx > 0.45 ? "rgba(74,102,72,0.62)" : "rgba(110,140,104,0.52)";
             c.lineWidth = 1.7; c.lineCap = "round";
             const sway = Math.sin(this.time * 2.1 + gx * 1.7 + gy + i) * 1.3;
             c.beginPath(); c.moveTo(tx, ty);
@@ -2457,17 +2479,27 @@ export class Engine {
         // 樹冠（多層圓 + 高光 + 果實）
         const sway = Math.sin(this.time * 1.35 + seed) * 1.5;
         const blobs: [number, number, number, string][] = [
-          [0, -52, 27, "#6E9A6E"], [-19, -40, 19, "#7FA37E"], [19, -41, 20, "#7FA37E"],
-          [-9, -60, 19, "#93B58E"], [11, -59, 18, "#8FB48A"], [0, -44, 21, "#86AC80"],
+          [0, -52, 27, "#5E7A62"], [-19, -40, 19, "#6E8A6A"], [19, -41, 20, "#6E8A6A"],
+          [-9, -60, 19, "#7E9A7A"], [11, -59, 18, "#75926E"], [0, -44, 21, "#68826A"],
         ];
         for (const [bx, by, br, col] of blobs) {
           const g = c.createRadialGradient(bx + sway - br * 0.32, by - br * 0.36, 2, bx + sway, by, br);
           g.addColorStop(0, col);
-          g.addColorStop(1, "#55755A");
+          g.addColorStop(1, "#42584A");
           c.fillStyle = g;
           c.beginPath(); c.arc(bx + sway, by, br, 0, TAU); c.fill();
         }
-        c.fillStyle = "rgba(214,238,196,0.50)";
+        // 樹冠墨線：點葉皴弧
+        c.strokeStyle = "rgba(43,54,46,0.45)"; c.lineWidth = 1.6; c.lineCap = "round";
+        for (const [bx, by, br] of blobs) {
+          for (let i = 0; i < 3; i++) {
+            const aa = hash2(Math.round(seed * 10) + i * 7, Math.round(bx)) * TAU;
+            c.beginPath();
+            c.arc(bx + sway + Math.cos(aa) * br * 0.45, by + Math.sin(aa) * br * 0.4, br * 0.34, aa, aa + 2.1);
+            c.stroke();
+          }
+        }
+        c.fillStyle = "rgba(240,238,214,0.42)";
         for (const [bx, by, br] of [[-12, -62, 9], [8, -66, 7.5], [-22, -48, 6.5]] as const) {
           c.beginPath(); c.ellipse(bx + sway, by, br, br * 0.55, -0.5, 0, TAU); c.fill();
         }
