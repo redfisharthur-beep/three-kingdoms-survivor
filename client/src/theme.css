@@ -146,3 +146,28 @@ html img, html video, html canvas { height: revert-layer; }
   .anim-pop, .anim-banner, .anim-floaty, .anim-wiggle, .anim-title,
   .btn-gloss::after, .bar-flow, .hp-low, .start-glow { animation: none; }
 }
+/* ---- v3.0 水墨封面：華麗標題字效 / 朱砂印章 / 直式題字 ---- */
+html { -webkit-tap-highlight-color: transparent; }
+.cover-title {
+  background: linear-gradient(178deg, #FFF6DC 8%, #F2D98C 38%, #D9A441 62%, #F6E3AC 88%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(90,58,16,0.85)) drop-shadow(0 5px 14px rgba(0,0,0,0.55));
+}
+.seal-stamp {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.35rem; height: 2.35rem; border-radius: 0.45rem;
+  background: linear-gradient(150deg, #C64536, #9C3226);
+  color: #FFF3E2; font-size: 0.95rem; font-weight: 900; line-height: 1.05;
+  letter-spacing: 0.08em; writing-mode: vertical-rl;
+  transform: rotate(4deg);
+  box-shadow: 0 4px 12px rgba(120,30,20,0.5), inset 0 0 0 2px rgba(255,243,226,0.55);
+}
+.vertical-text { writing-mode: vertical-rl; text-orientation: upright; }
+.btn-gloss { transition: transform 0.12s ease; }
+.btn-gloss:active { transform: scale(0.985); }
+@media (prefers-reduced-motion: reduce) {
+  .btn-gloss { transition: none; }
+  .btn-gloss:active { transform: none; }
+}
