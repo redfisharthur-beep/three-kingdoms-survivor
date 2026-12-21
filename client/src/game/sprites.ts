@@ -164,61 +164,80 @@ function groundShadow(c: Ctx, x: number, y: number, rx: number, strength = 0.24)
   c.restore();
 }
 
-// ---------- 臉 ----------
+// ---------- 臉（無鼻、無嘴；眼睛為水墨銳利三角眼） ----------
 type Mood = "calm" | "angry" | "cute" | "fierce" | "sly";
+
+/** 三角眼三頂點：依性格微調角度/大小，形狀明確為三角形（dir = 眼睛在臉的左右側） */
+function triangleEyePoints(ex: number, eyeY: number, dir: number, mood: Mood, s = 1): [number, number][] {
+  switch (mood) {
+    case "cute": // 高聳的正三角，貂蟬專屬的大眼
+      return [[ex, eyeY - 3.6 * s], [ex + dir * 3.25 * s, eyeY + 2.5 * s], [ex - dir * 3.25 * s, eyeY + 2.5 * s]];
+    case "angry": case "fierce": // 內眼角下壓的銳角三角，怒目而視
+      return [[ex - dir * 3.35 * s, eyeY + 1.9 * s], [ex + dir * 3.15 * s, eyeY - 2.95 * s], [ex + dir * 2.3 * s, eyeY + 2.55 * s]];
+    case "sly": // 扁長斜三角，眼尾上挑（諸葛亮/道士的精明感）
+      return [[ex - dir * 3.25 * s, eyeY + 1.25 * s], [ex + dir * 2.95 * s, eyeY - 2.55 * s], [ex + dir * 2.45 * s, eyeY + 2.3 * s]];
+    default: // calm：端正三角，頂點微偏外側
+      return [[ex + dir * 0.5 * s, eyeY - 3.15 * s], [ex + dir * 3.15 * s, eyeY + 2.45 * s], [ex - dir * 3.0 * s, eyeY + 2.45 * s]];
+  }
+}
+
+function drawTriangleEye(
+  c: Ctx, ex: number, eyeY: number, dir: number, mood: Mood,
+  opts: { scale?: number; pupil?: string; sclera?: string } = {},
+) {
+  const s = opts.scale ?? 1;
+  const pts = triangleEyePoints(ex, eyeY, dir, mood, s);
+  // 眼白：宣紙白三角 + 濃墨描邊（尖角保留，不圓角）
+  c.fillStyle = opts.sclera ?? "#FFFDF8";
+  c.beginPath();
+  pts.forEach(([px, py], i) => (i === 0 ? c.moveTo(px, py) : c.lineTo(px, py)));
+  c.closePath(); c.fill();
+  c.strokeStyle = "#2E2620"; c.lineWidth = 1.5 * s; c.lineJoin = "miter"; c.miterLimit = 4;
+  c.stroke();
+  // 瞳孔：同形縮小的墨三角（朝重心收縮、略下移，讀起來有神）
+  const cx = (pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3;
+  const cy = (pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 + 0.38 * s;
+  const pupilPts = pts.map(([px, py]): [number, number] => [cx + (px - cx) * 0.54, cy + (py - cy) * 0.54]);
+  poly(c, pupilPts, opts.pupil ?? (mood === "fierce" ? "#5A2E28" : "#2B211A"));
+  // 高光小點（落在瞳孔內）
+  circle(c, cx - 0.55 * s, cy - 0.15 * s, 0.55 * s, "rgba(255,255,255,0.92)");
+  // 眼尾墨筆飛白一撇（水墨筆觸，強化三角的銳利感）
+  const outer = pts[1]!; // 外眼角頂點
+  line(c, outer[0], outer[1] + (mood === "cute" || mood === "calm" ? -1.1 * s : 0.4 * s),
+    outer[0] + dir * 1.9 * s, outer[1] - (mood === "cute" || mood === "calm" ? 2.6 * s : 0.9 * s), "#2E2620", 1.25 * s);
+}
+
 function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush = "rgba(226,140,130,0.42)") {
   // 耳朵
   circle(c, x - 11.2, y + 0.5, 3.1, shade(skin, -0.06));
   circle(c, x + 11.2, y + 0.5, 3.1, shade(skin, -0.06));
+  // 腮紅（先畫，三角眼壓在其上；無鼻無嘴，下半臉靠腮紅與鬍鬚辨識）
+  ellipse(c, x - 8.4, y + 3.6, 3.0, 1.75, blush);
+  ellipse(c, x + 8.4, y + 3.6, 3.0, 1.75, blush);
   const eyeY = y - 0.5;
   for (const dir of [-1, 1]) {
     const ex = x + dir * 4.9;
-    // 眼白與瞳孔（帶高光，讀起來更精緻）
-    ellipse(c, ex, eyeY, 2.35, mood === "cute" ? 3.1 : 2.7, "#FFFDF8");
-    ellipse(c, ex + dir * 0.25, eyeY + 0.25, 1.55, mood === "cute" ? 2.35 : 2.0, mood === "fierce" ? "#5A2E28" : "#33291F");
-    circle(c, ex - 0.55, eyeY - 0.95, 0.72, "#FFFFFF");
-    circle(c, ex + 0.75, eyeY + 0.95, 0.38, "rgba(255,255,255,0.85)");
-    // 上眼線
-    c.strokeStyle = "#3A2E26"; c.lineWidth = 1.25; c.lineCap = "round";
-    c.beginPath(); c.arc(ex, eyeY - 0.4, 2.45, Math.PI * 1.12, Math.PI * 1.9); c.stroke();
-    if (mood === "cute") { // 睫毛
-      line(c, ex + dir * 2.2, eyeY - 1.8, ex + dir * 3.6, eyeY - 3.1, "#3A2E26", 1.15);
-      line(c, ex + dir * 1.5, eyeY - 2.5, ex + dir * 2.5, eyeY - 4.0, "#3A2E26", 1.0);
+    drawTriangleEye(c, ex, eyeY, dir, mood);
+    if (mood === "cute") { // 睫毛（沿三角外側邊）
+      line(c, ex + dir * 2.5, eyeY + 0.9, ex + dir * 4.1, eyeY - 0.5, "#3A2E26", 1.1);
+      line(c, ex + dir * 1.7, eyeY - 0.6, ex + dir * 3.1, eyeY - 2.3, "#3A2E26", 0.95);
     }
-    // 眉毛
+    // 眉毛（保留，配合三角眼角度）
     c.strokeStyle = "rgba(35,29,24,0.92)"; c.lineWidth = mood === "angry" || mood === "fierce" ? 2.3 : 1.6;
+    c.lineCap = "round";
     c.beginPath();
     if (mood === "angry" || mood === "fierce") {
-      c.moveTo(ex - dir * 3.4, eyeY - 5.4); c.lineTo(ex + dir * 2.6, eyeY - 3.5);
+      // 內低外高：怒眉壓向鼻心（與三角眼內眼角下壓呼應）
+      c.moveTo(ex - dir * 3.5, eyeY - 3.6); c.lineTo(ex + dir * 2.9, eyeY - 5.6);
     } else if (mood === "sly") {
       c.moveTo(ex - 3.2, eyeY - 4.4 + (dir > 0 ? -0.8 : 0.4));
       c.quadraticCurveTo(ex, eyeY - 5.6, ex + 3.2, eyeY - 4.2 + (dir > 0 ? -0.8 : 0.4));
     } else {
-      c.moveTo(ex - 3.1, eyeY - 4.3);
-      c.quadraticCurveTo(ex, eyeY - 5.5, ex + 3.1, eyeY - 4.3);
+      c.moveTo(ex - 3.1, eyeY - 4.6);
+      c.quadraticCurveTo(ex, eyeY - 5.8, ex + 3.1, eyeY - 4.6);
     }
     c.stroke();
   }
-  // 鼻子
-  curve(c, x + 0.4, y + 2.2, x + 1.2, y + 3.2, x + 0.2, y + 3.9, "rgba(150,100,80,0.55)", 1.05);
-  // 腮紅
-  ellipse(c, x - 8.4, y + 3.4, 3.0, 1.75, blush);
-  ellipse(c, x + 8.4, y + 3.4, 3.0, 1.75, blush);
-  // 嘴
-  c.strokeStyle = "#8A5548"; c.lineWidth = 1.45; c.lineCap = "round";
-  c.beginPath();
-  if (mood === "angry" || mood === "fierce") {
-    c.arc(x, y + 8.2, 2.7, Math.PI * 1.18, Math.PI * 1.82);
-  } else if (mood === "cute") {
-    c.arc(x, y + 4.6, 2.8, Math.PI * 0.12, Math.PI * 0.88);
-    c.fillStyle = "rgba(214,120,120,0.75)";
-    c.beginPath(); c.ellipse(x, y + 6.9, 1.7, 1.05, 0, 0, TAU); c.fill();
-  } else if (mood === "sly") {
-    c.moveTo(x - 2.6, y + 6.1); c.quadraticCurveTo(x + 0.6, y + 7.3, x + 3.1, y + 5.6);
-  } else {
-    c.arc(x, y + 4.4, 2.65, Math.PI * 0.18, Math.PI * 0.82);
-  }
-  c.stroke();
 }
 
 // ---------- 母題徽記 ----------
@@ -632,7 +651,7 @@ function drawHeroHead(c: Ctx, hero: HeroDef, pal: Palette, phase: number, flash:
       break;
     }
     case "dao": { // 關羽：綠巾、臥蠶眉下長髯分層
-      // 長髯（先於巾，覆蓋下半臉但露出嘴角）
+      // 長髯（覆蓋下半臉，保留辨識度）
       const beardG = vgrad(c, hy + 3, hy + 27, shade(pal.hair, 0.16), shade(pal.hair, -0.12));
       c.fillStyle = beardG;
       c.beginPath();
@@ -994,9 +1013,8 @@ function drawEnemyHead(c: Ctx, _def: EnemyDef, pal: Palette, motif: string, phas
     ellipse(c, 0, hy + 0.8, 9.6, 10.4, vgrad(c, hy - 10, hy + 11, shade(pal.skin, 0.08), shade(pal.skin, -0.10)));
     rr(c, -9.8, hy + 2.2, 19.6, 8.6, 4.2, vgrad(c, hy + 2, hy + 11, shade(pal.robe, 0.05), shade(pal.robe, -0.25)), true);
     for (const dir of [-1, 1]) {
-      ellipse(c, dir * 4.6, hy - 1.2, 2.5, 2.9, "#FFFDF8");
-      ellipse(c, dir * 4.85, hy - 0.9, 1.6, 2.15, "#33291F");
-      circle(c, dir * 4.2, hy - 2.1, 0.7, "#FFF");
+      // 面罩上只露三角眼（無鼻無嘴，與全體人物一致）
+      drawTriangleEye(c, dir * 4.7, hy - 1.1, dir, "angry", { scale: 1.02 });
       line(c, dir * 7.6, hy - 6.2, dir * 2.2, hy - 4.4, "#2B2622", 1.9);
     }
     curve(c, -10.5, hy - 8.5, 0, hy - 13.5, 10.5, hy - 8.5, alpha(pal.accent, 0.95), 2.0);
@@ -1351,10 +1369,12 @@ function drawBossHead(c: Ctx, def: BossDef, pal: Palette, phase: number, flash: 
   circle(c, 0, hy, 12.4, vgrad(c, hy - 12, hy + 12, shade(pal.skin, 0.10), shade(pal.skin, -0.10)), true);
   ellipse(c, -4.4, hy - 6.8, 5.4, 3.5, "rgba(255,255,255,0.28)", -0.5);
   drawFace(c, 0, hy + 1.3, motif === "talisman" ? "sly" : "fierce", pal.skin, "rgba(242,150,140,0.36)");
-  if (enraged && !flash) { // 狂暴紅眼
+  if (enraged && !flash) { // 狂暴紅眼（三角眼染朱砂紅，與 drawFace 的眼位對齊）
     for (const dir of [-1, 1]) {
-      circle(c, dir * 5.15, hy + 1.05, 1.55, "rgba(232,80,60,0.92)");
-      circle(c, dir * 4.7, hy + 0.45, 0.55, "#FFE8D6");
+      drawTriangleEye(c, dir * 4.9, hy + 0.8, dir, motif === "talisman" ? "sly" : "fierce", {
+        pupil: "rgba(232,80,60,0.95)",
+        sclera: "rgba(255,232,214,0.92)",
+      });
     }
   }
   if (motif === "talisman") { // 張寶：黃巾道冠 + 長鬚 + 符額
