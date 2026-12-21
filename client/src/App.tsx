@@ -424,8 +424,8 @@ export function App() {
       first_blood: next.totalKills >= 100,
       kills_1000: next.totalKills >= 1000,
       kills_10000: next.totalKills >= 10000,
-      survive_5: r.time >= 300,
-      survive_10: r.time >= 600,
+      survive_5: r.time >= 180,
+      survive_10: r.time >= 420,
       level_20: r.level >= 20,
       level_30: r.level >= 30,
       boss_slayer: r.victory,
@@ -587,7 +587,7 @@ export function App() {
                   <div className="px-1 pb-1 pt-2.5">
                     <div className="text-2xl font-black">{m.icon} {m.name}</div>
                     <p className="mt-0.5">{m.desc}</p>
-                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 15 分鐘・7 分鐘{m.midBossName}・14 分鐘最終 Boss・{m.difficulty}</p>
+                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 8 分鐘一局・3:30 {m.midBossName}・7:00 最終 Boss・{m.difficulty}</p>
                   </div>
                 </button>
               ))}
@@ -604,7 +604,8 @@ export function App() {
                 <li>🕹️ 移動：WASD／方向鍵，手機拖曳虛擬搖桿；武器自動攻擊</li>
                 <li>💎 撿經驗寶石升級，三選一組出你的流派（最多 6 武器＋6 被動）</li>
                 <li>🌟 武器 Lv.5＋對應被動 → 升級時出現「進化」選項</li>
-                <li>👑 精英與 7 分鐘中 Boss 掉寶箱；14 分鐘最終 Boss，擊敗即通關</li>
+                <li>👑 精英（6 分鐘後雙精英）與 3:30 中 Boss 掉寶箱；7:00 最終 Boss，8:00 前擊敗即通關，逾時敗北</li>
+                <li>🌊 怪潮更密集、敵人更早登場，經驗與金幣掉落同步提高，8 分鐘打完一局</li>
                 <li>🪙 金幣帶回局外，解鎖武將與永久強化</li>
               </ul>
             </div>
@@ -787,7 +788,7 @@ fire_ox(e, w) {
         <p className="mb-2 text-[var(--dim)]">在 <code>client/src/game/content.ts</code> 的 <code>ENEMIES</code>／<code>BOSSES</code> 加一筆，選一種既有 AI 行為即可：</p>
         <pre className={code}>{`{ id: "tiger", name: "猛虎", icon: "🐅", behavior: "dasher",
   hp: 60, speed: 105, damage: 16, radius: 18, exp: 4,
-  color: "#E8A23E", trim: "#8A5A14", unlockMin: 6, weight: 2,
+  color: "#E8A23E", trim: "#8A5A14", unlockMin: 3, weight: 2, // unlockMin 可填小數（分鐘）
   visual: { motif: "horse", accent: "#C65D4E" } }
   // motif 配件組：turban/spear/bow/hood/shield/
   // horse/rock/talisman/club，未填依 behavior 選用
@@ -810,7 +811,7 @@ fire_ox(e, w) {
   difficulty: "★★★☆☆ 挑戰", flagChar: "袁" }
   // theme 裝飾組：field 原野 / fortress 要塞 /
   // river 江岸 / road 官道 / autumn 秋原
-// content.ts MAP_TIMELINES[mapId] 專屬怪潮（每分鐘一筆）：
+// content.ts MAP_TIMELINES[mapId] 專屬怪潮（每 30 秒一段、16 段 = 8 分鐘）：
 // { spawnPerSec: 3.2, hpMul: 4.5, event: "elite" }
 // MAP_ENEMY_WEIGHTS[mapId] 敵人組成權重倍率
 // event: ring 包圍 / swarm 怪潮 / elite 精英 /
@@ -1012,7 +1013,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
               </div>
             </div>
             <div className="rounded-2xl bg-[#2B2620]/70 px-3 py-1.5 text-center text-[#FBF3E0] shadow-lg ring-1 ring-[#FBF5E4]/40">
-              <span className="text-lg font-black">⏱️ {fmtTime(hud?.time ?? 0)}</span>
+              <span className="text-lg font-black">⏱️ {fmtTime(hud?.time ?? 0)}<span className="text-sm text-[#FBF3E0]/70"> / 8:00</span></span>
             </div>
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

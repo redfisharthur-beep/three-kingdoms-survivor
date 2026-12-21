@@ -70,17 +70,17 @@ export interface MapDef {
   ground: string; ground2: string; decor: string;
   /** 場景美術註冊資料：theme 決定裝飾物件組（清爽少物件）；flagChar 為旗幟字。 */
   theme?: "field" | "fortress" | "river" | "road" | "autumn"; accent?: string; path?: string;
-  /** 7 分鐘中 Boss（id 對應 content.ts BOSSES）與登場台詞。 */
+  /** 3:30 中 Boss（id 對應 content.ts BOSSES）與登場台詞；最終 Boss 7:00、8:00 逾時敗北。 */
   midBoss: string; midBossName: string; midBossQuote: string;
   /** 難度：生成率 / 敵人血量倍率（疊加在該關專屬怪潮時間表上）。 */
   spawnMul: number; hpMul: number; difficulty: string; flagChar: string;
 }
 export const MAPS: MapDef[] = [
   { id: "yellow_turban", name: "黃巾之亂", icon: "🌾", desc: "廣宗原野，黃巾賊蜂擁而至。最終 Boss：地公將軍 張寶", boss: "zhangbao", bossName: "地公將軍・張寶", ground: "#EAF0DE", ground2: "#DFE9CF", decor: "#8FA98C", theme: "field", accent: "#D9A441", path: "#E7DCC0", midBoss: "huaxiong", midBossName: "華雄", midBossQuote: "「吾乃華雄，誰敢一戰！」", spawnMul: 1, hpMul: 1, difficulty: "★☆☆☆☆ 入門", flagChar: "黃" },
-  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#EFE8D8", ground2: "#E4DAC6", decor: "#A2937A", theme: "fortress", accent: "#C65D4E", path: "#DFD0B2", midBoss: "huaxiong", midBossName: "華雄", midBossQuote: "「吾乃華雄，誰敢一戰！」", spawnMul: 1.12, hpMul: 1.3, difficulty: "★★☆☆☆ 進階", flagChar: "董" },
-  { id: "chibi", name: "赤壁之戰", icon: "🔥", desc: "江岸蘆葦、火船連環，曹軍水師弓弩齊發。最終 Boss：丞相 曹操", boss: "caocao", bossName: "丞相・曹操", ground: "#E4EFEA", ground2: "#D5E6DF", decor: "#7FA8A0", theme: "river", accent: "#E86A3C", path: "#E8D9B8", midBoss: "caimao", midBossName: "蔡瑁", midBossQuote: "「水師都督在此，江面寸步難行！」", spawnMul: 1.16, hpMul: 1.45, difficulty: "★★★☆☆ 挑戰", flagChar: "曹" },
-  { id: "changban", name: "長坂坡", icon: "🐎", desc: "護送突圍、塵土飛揚，虎豹騎與追兵咬住不放。最終 Boss：虎豹騎統領 曹純", boss: "caochun", bossName: "虎豹騎統領・曹純", ground: "#F0EAD8", ground2: "#E6DCC0", decor: "#A89A72", theme: "road", accent: "#5B7FA6", path: "#DCC9A0", midBoss: "xiahouen", midBossName: "夏侯恩", midBossQuote: "「青釭劍在此，休想過去！」", spawnMul: 1.24, hpMul: 1.62, difficulty: "★★★★☆ 險峻", flagChar: "曹" },
-  { id: "wuzhang", name: "五丈原", icon: "🍂", desc: "秋風落葉、星落五丈，魏軍鐵衛與精銳壓陣。最終 Boss：大都督 司馬懿", boss: "simayi", bossName: "大都督・司馬懿", ground: "#F2E8D6", ground2: "#EADBC0", decor: "#C49A6A", theme: "autumn", accent: "#B85C3E", path: "#E2CFA6", midBoss: "zhanghe", midBossName: "張郃", midBossQuote: "「魏軍張郃，奉命斷後！」", spawnMul: 1.32, hpMul: 1.85, difficulty: "★★★★★ 決戰", flagChar: "魏" },
+  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#EFE8D8", ground2: "#E4DAC6", decor: "#A2937A", theme: "fortress", accent: "#C65D4E", path: "#DFD0B2", midBoss: "huaxiong", midBossName: "華雄", midBossQuote: "「吾乃華雄，誰敢一戰！」", spawnMul: 1.08, hpMul: 1.3, difficulty: "★★☆☆☆ 進階", flagChar: "董" },
+  { id: "chibi", name: "赤壁之戰", icon: "🔥", desc: "江岸蘆葦、火船連環，曹軍水師弓弩齊發。最終 Boss：丞相 曹操", boss: "caocao", bossName: "丞相・曹操", ground: "#E4EFEA", ground2: "#D5E6DF", decor: "#7FA8A0", theme: "river", accent: "#E86A3C", path: "#E8D9B8", midBoss: "caimao", midBossName: "蔡瑁", midBossQuote: "「水師都督在此，江面寸步難行！」", spawnMul: 1.10, hpMul: 1.45, difficulty: "★★★☆☆ 挑戰", flagChar: "曹" },
+  { id: "changban", name: "長坂坡", icon: "🐎", desc: "護送突圍、塵土飛揚，虎豹騎與追兵咬住不放。最終 Boss：虎豹騎統領 曹純", boss: "caochun", bossName: "虎豹騎統領・曹純", ground: "#F0EAD8", ground2: "#E6DCC0", decor: "#A89A72", theme: "road", accent: "#5B7FA6", path: "#DCC9A0", midBoss: "xiahouen", midBossName: "夏侯恩", midBossQuote: "「青釭劍在此，休想過去！」", spawnMul: 1.16, hpMul: 1.62, difficulty: "★★★★☆ 險峻", flagChar: "曹" },
+  { id: "wuzhang", name: "五丈原", icon: "🍂", desc: "秋風落葉、星落五丈，魏軍鐵衛與精銳壓陣。最終 Boss：大都督 司馬懿", boss: "simayi", bossName: "大都督・司馬懿", ground: "#F2E8D6", ground2: "#EADBC0", decor: "#C49A6A", theme: "autumn", accent: "#B85C3E", path: "#E2CFA6", midBoss: "zhanghe", midBossName: "張郃", midBossQuote: "「魏軍張郃，奉命斷後！」", spawnMul: 1.22, hpMul: 1.85, difficulty: "★★★★★ 決戰", flagChar: "魏" },
 ];
 
 export interface MetaUpgrade { id: string; name: string; icon: string; desc: string; max: number; baseCost: number }
@@ -101,8 +101,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "first_blood", name: "初露鋒芒", icon: "🩸", desc: "累計擊殺 100 名敵人", reward: 50 },
   { id: "kills_1000", name: "萬人敵", icon: "⚔️", desc: "累計擊殺 1,000 名敵人", reward: 200 },
   { id: "kills_10000", name: "戰神無雙", icon: "👑", desc: "累計擊殺 10,000 名敵人", reward: 800 },
-  { id: "survive_5", name: "站穩腳步", icon: "⏱️", desc: "單局存活 5 分鐘", reward: 100 },
-  { id: "survive_10", name: "久戰不退", icon: "🔥", desc: "單局存活 10 分鐘", reward: 250 },
+  { id: "survive_5", name: "站穩腳步", icon: "⏱️", desc: "單局存活 3 分鐘", reward: 100 },
+  { id: "survive_10", name: "久戰不退", icon: "🔥", desc: "單局存活 7 分鐘（撐到最終 Boss）", reward: 250 },
   { id: "level_20", name: "名將之姿", icon: "⭐", desc: "單局達到 20 級", reward: 200 },
   { id: "level_30", name: "天下無雙", icon: "🌟", desc: "單局達到 30 級", reward: 500 },
   { id: "boss_slayer", name: "斬將奪旗", icon: "🏆", desc: "擊敗任意最終 Boss 通關", reward: 600 },

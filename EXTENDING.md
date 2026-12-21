@@ -64,7 +64,7 @@ fire_ox(e, w) {
 
 `content.ts` 的 `ENEMIES` 加一筆，選一種既有 AI 行為即可上線：
 `chase` 追擊、`shooter` 遠程射擊、`dasher` 衝刺、`tank` 高血坦克、`lobber` 投石預警圈、
-`zigzag` 蛇行刺客、`summoner` 召喚、`brute` 範圍重擊。`unlockMin` 控制登場分鐘、`weight` 控制生成權重。
+`zigzag` 蛇行刺客、`summoner` 召喚、`brute` 範圍重擊。`unlockMin` 控制登場分鐘（可填小數，如 2.5 = 2:30）、`weight` 控制生成權重。
 
 `BOSSES` 加一筆，`skills` 從 `charge / barrage / summon / slam` 組合；關卡 `MAPS.boss` 指向它即為最終 Boss。
 敵人美術以 `visual.motif` 指定配件組（turban/spear/bow/hood/shield/horse/rock/talisman/club），
@@ -81,8 +81,10 @@ Boss 以 `visual.motif`（talisman/tyrant/vanguard/warlord/admiral/strategist/ca
 另可填 `accent`（旗幟與色斑）、`path`（道路色）；全新主題才需在 `engine.ts` 的
 `drawGround()` / `drawTallDecor()` 加分支，並在 `App.tsx` 的 `MapPreview` 加預覽。
 每關專屬怪潮在 `content.ts` 的 `MAP_TIMELINES[mapId]` 宣告（未登記沿用 `TIMELINE`）：
-每分鐘一筆 `{ spawnPerSec, hpMul, event }`，`event` 可為 `ring` 包圍、`swarm` 怪潮、
-`elite` 精英、`midboss`（7 分鐘）、`boss`（14 分鐘）。
+每 30 秒一段、共 16 段 = 8 分鐘一局，每段一筆 `{ spawnPerSec, hpMul, event }`，
+`event` 可為 `ring` 包圍、`swarm` 怪潮、`elite` 精英（6 分鐘後雙精英）、
+`midboss`（第 7 段 = 3:30）、`boss`（第 14 段 = 7:00）；8:00 未擊敗最終 Boss 判定敗北
+（常數 `SEGMENT_SEC` / `MIDBOSS_AT_SEC` / `BOSS_AT_SEC` / `RUN_LIMIT_SEC` 在 `content.ts`）。
 敵人組成以 `MAP_ENEMY_WEIGHTS[mapId]` 調整各敵人權重倍率（0 = 不出現）。
 
 ## 新增成就

@@ -5,7 +5,7 @@
 // WEAPON_BEHAVIORS 註冊表，新增武器只需加一筆定義 + 一個行為函式。
 // ============================================================
 import { HEROES, WEAPONS, PASSIVES, weaponById, passiveById, type HeroDef, type MapDef, type Profile } from "./data";
-import { ENEMIES, TIMELINE, MAP_TIMELINES, MAP_ENEMY_WEIGHTS, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, type EnemyDef, type BossDef, type TimelineMinute } from "./content";
+import { ENEMIES, TIMELINE, MAP_TIMELINES, MAP_ENEMY_WEIGHTS, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, BOSS_WARN_AT_SEC, FINAL_WARN_AT_SEC, RUN_LIMIT_SEC, SEGMENT_SEC, type EnemyDef, type BossDef, type TimelineSegment } from "./content";
 import { drawHero, drawEnemy, drawBoss, setSpriteQuality } from "./sprites";
 import { audio } from "./audio";
 
@@ -277,7 +277,7 @@ export class Engine {
     audio.init(); audio.startBgm();
     this.lastT = performance.now();
     this.lastFrameAt = this.lastT;
-    this.cb.onBanner(`${this.map.icon} ${this.map.name}`, `${this.hero.name} 出陣！存活並擊敗 ${this.map.bossName}`);
+    this.cb.onBanner(`${this.map.icon} ${this.map.name}`, `${this.hero.name} 出陣！8 分鐘決戰：3:30 中 Boss、7:00 ${this.map.bossName}`);
     this.pushHud();
     try { this.render(); } catch (err) { this.handleError(err); } // 同步繪製首幀，避免 rAF 被 webview 節流時黑屏
     this.lastRenderAt = performance.now();
@@ -329,7 +329,8 @@ export class Engine {
     this.speed = h.speed * (1 + (u["m_speed"] ?? 0) * 0.03 + (p.get("war_horse") ?? 0) * 0.08);
     this.dmgMul = h.damage * (1 + (u["m_dmg"] ?? 0) * 0.04 + (p.get("war_drum") ?? 0) * 0.10);
     this.armor = h.armor + (u["m_armor"] ?? 0) + (p.get("iron_armor") ?? 0) * 2;
-    this.magnetR = h.magnet * (1 + (u["m_magnet"] ?? 0) * 0.12 + (p.get("jade_seal") ?? 0) * 0.45);
+    // 8 分鐘節奏：基礎拾取範圍 +20%，寶石回收跟得上怪潮密度
+    this.magnetR = h.magnet * 1.2 * (1 + (u["m_magnet"] ?? 0) * 0.12 + (p.get("jade_seal") ?? 0) * 0.45);
     this.crit = h.crit + (p.get("lucky_charm") ?? 0) * 0.06;
     this.expMul = 1 + (u["m_exp"] ?? 0) * 0.04 + (p.get("strategy_book") ?? 0) * 0.12 + (this.hero.id === "zhugeliang" ? 0.15 : 0);
     this.goldMul = 1 + (u["m_gold"] ?? 0) * 0.10 + (p.get("money_bag") ?? 0) * 0.25;
@@ -382,6 +383,8 @@ export class Engine {
     this.updateTelegraphs(dt);
     this.updatePickups(dt);
     this.updateFx(dt);
+    // 8 分鐘上限：未擊敗最終 Boss 即判定敗北（一局保證 8 分鐘內分出勝負）
+    if (this.time >= RUN_LIMIT_SEC && !this.over) this.loseGame(true);
 
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.hudTimer = this.quality === 2 ? 0.2 : 0.12; this.pushHud(); }
@@ -414,12 +417,13 @@ export class Engine {
   }
 
   // ---------- 生成 ----------
-  private timeline(): TimelineMinute[] { return MAP_TIMELINES[this.map.id] ?? TIMELINE; }
-  private minute() { const tl = this.timeline(); return Math.max(0, Math.min(Math.floor(this.time / 60) || 0, tl.length - 1)); }
+  private timeline(): TimelineSegment[] { return MAP_TIMELINES[this.map.id] ?? TIMELINE; }
+  /** 目前怪潮段（每 30 秒一段，共 16 段 = 8 分鐘）。 */
+  private segment() { const tl = this.timeline(); return Math.max(0, Math.min(Math.floor(this.time / SEGMENT_SEC) || 0, tl.length - 1)); }
   private spawner(dt: number) {
     const timeline = this.timeline();
-    const tl = timeline[this.minute()]!;
-    const cap = this.quality === 2 ? 195 : 230;
+    const tl = timeline[this.segment()]!;
+    const cap = this.quality === 2 ? 170 : 205; // 場上敵人軟上限（效能＋避免密度失控）
     this.spawnAcc += tl.spawnPerSec * dt * this.map.spawnMul;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
@@ -433,10 +437,16 @@ export class Engine {
     for (let m = 1; m < timeline.length; m++) {
       const e = timeline[m]!.event;
       if (!e || e === "boss" || e === "midboss") continue;
-      ev(`ev${m}`, m * 60, () => {
-        if (e === "ring") { this.cb.onBanner("⚠️ 敵軍包圍！", "四面八方湧來了"); this.ringSpawn(36); }
-        if (e === "swarm") { this.cb.onBanner("🌊 怪潮來襲！", "撐住這一波"); for (let i = 0; i < 42; i++) this.spawnEnemy(this.pickEnemyDef()); }
-        if (e === "elite") { this.cb.onBanner("👑 精英敵人出現！", "擊敗可獲得寶箱"); this.spawnEnemy(this.pickEnemyDef(true), true); }
+      ev(`ev${m}`, m * SEGMENT_SEC, () => {
+        // Boss 在場時事件怪潮減半：避免中 Boss＋包圍疊加成無解局面
+        const bossAlive = this.enemies.some((en) => en.boss && !en.dead);
+        if (e === "ring") { this.cb.onBanner("⚠️ 敵軍包圍！", "四面八方湧來了"); this.ringSpawn(bossAlive ? 28 : t < 90 ? 36 : 48); }
+        if (e === "swarm") { this.cb.onBanner("🌊 怪潮來襲！", "撐住這一波"); const n = bossAlive ? 32 : 56; for (let i = 0; i < n; i++) this.spawnEnemy(this.pickEnemyDef()); }
+        if (e === "elite") {
+          const n = t >= 360 ? 2 : 1; // 6 分鐘後雙精英，寶箱掉落加倍
+          this.cb.onBanner(n > 1 ? "👑👑 雙精英敵人出現！" : "👑 精英敵人出現！", "擊敗可獲得寶箱");
+          for (let i = 0; i < n; i++) this.spawnEnemy(this.pickEnemyDef(true), true);
+        }
       });
     }
     ev("midboss", MIDBOSS_AT_SEC, () => {
@@ -445,11 +455,12 @@ export class Engine {
       this.spawnBoss(this.map.midBoss, false);
     });
     ev("boss", BOSS_AT_SEC, () => {
-      this.cb.onBanner(`👹 ${this.map.bossName} 現身！`, "擊敗他，贏得勝利！");
+      this.cb.onBanner(`👹 ${this.map.bossName} 現身！`, "8:00 前擊敗他，贏得勝利！");
       audio.boss(); this.shake = 10;
       this.spawnBoss(this.map.boss, true);
     });
-    ev("warn13", 13 * 60, () => this.cb.onBanner("⏰ 最終 Boss 即將到來", "做好準備，收集寶石強化自己"));
+    ev("warnBoss", BOSS_WARN_AT_SEC, () => this.cb.onBanner("⏰ 最終 Boss 即將到來", "30 秒後現身，收集寶石強化自己"));
+    ev("warnFinal", FINAL_WARN_AT_SEC, () => this.cb.onBanner("⏰ 最後 30 秒！", "全力輸出，8:00 前擊敗最終 Boss"));
   }
   private pickEnemyDef(strong = false): EnemyDef {
     const min = this.time / 60;
@@ -458,7 +469,10 @@ export class Engine {
     const pool = ENEMIES.filter((e) =>
       min >= e.unlockMin && (!strong || e.hp >= 40) &&
       (!e.maps || e.maps.includes(this.map.id)) && weightOf(e) > 0);
-    const list = pool.length ? pool : ENEMIES.slice(0, 1);
+    // 精英池為空（開局尚無強敵解鎖）時，改選目前已解鎖的最強敵人當精英
+    const list = pool.length ? pool
+      : ENEMIES.filter((e) => min >= e.unlockMin && (!e.maps || e.maps.includes(this.map.id)))
+          .sort((a, b) => b.hp - a.hp).slice(0, 1);
     let total = 0; for (const e of list) total += weightOf(e);
     let r = Math.random() * total;
     for (const e of list) { r -= weightOf(e); if (r <= 0) return e; }
@@ -479,15 +493,18 @@ export class Engine {
   }
   private spawnEnemy(def: EnemyDef, elite = false, x?: number, y?: number) {
     // 硬上限：包圍/怪潮/召喚等事件路徑也受控，避免敵人無上限累積（精英/Boss 不受限）
-    if (!elite && this.enemies.length >= 285) return;
+    if (!elite && this.enemies.length >= 250) return;
     const pos = x !== undefined && y !== undefined ? { x, y } : this.spawnPos();
-    const tl = this.timeline()[this.minute()]!;
-    const hpMul = tl.hpMul * this.map.hpMul * (elite ? 22 : 1);
-    const hp = def.hp * hpMul;
+    const tl = this.timeline()[this.segment()]!;
+    // 精英血量：8 倍（舊版 22 倍在 8 分鐘節奏下幾乎打不死、寶箱拿不到），並封頂避免力士精英變成無敵牆
+    const hp = elite
+      ? Math.min(def.hp * tl.hpMul * this.map.hpMul * 7, 6500)
+      : def.hp * tl.hpMul * this.map.hpMul;
     this.enemies.push({
       def, x: pos.x, y: pos.y, vx: 0, vy: 0, hp, maxHp: hp,
-      speed: def.speed * rand(0.88, 1.12) * (1 + this.minute() * 0.012) * (elite ? 0.92 : 1),
-      damage: def.damage * (1 + this.minute() * 0.07) * (elite ? 1.7 : 1),
+      speed: def.speed * rand(0.88, 1.12) * (1 + this.segment() * 0.008) * (elite ? 0.92 : 1),
+      // 傷害成長放緩（每段 +3%）：密度已大幅提高，單隻再疊舊版成長會中段秒死
+      damage: def.damage * (1 + this.segment() * 0.03) * (elite ? 1.35 : 1),
       radius: def.radius * (elite ? 1.7 : 1),
       flash: 0, phase: rand(0, TAU), touchCd: 0, shootCd: rand(1, 2.4), dashCd: rand(1.5, 3), dashT: 0,
       slowT: 0, burnT: 0, burnDps: 0, poisonT: 0, poisonDps: 0, charmedT: 0,
@@ -622,14 +639,16 @@ export class Engine {
       this.rings.push({ x: e.x, y: e.y, radius: 14, maxRadius: e.boss ? 340 : 190, life: 0.65, color: e.boss ? (e.boss.visual?.glow ?? "#F2C84B") : "#F2C84B", width: e.boss ? 11 : 8 });
       if (e.boss) this.pillars.push({ x: e.x, y: e.y, life: 1.25, maxLife: 1.25, color: e.boss.visual?.glow ?? "#F2C84B", width: 72, height: 380 });
     }
-    // 掉落
-    const expVal = e.boss ? 60 : e.elite ? 25 : e.def.exp;
+    // 掉落（8 分鐘版提高：經驗寶石 ×1.3、金幣機率與面額提高，
+    // 讓一局升級節奏與總收益接近舊 15 分鐘版，解鎖進度不變慢）
+    // 經驗前期加成較高（幫忙成形）、後期收斂（避免等級暴衝）
+    const expVal = e.boss ? 100 : e.elite ? 45 : e.def.exp * (this.time < 240 ? 1.5 : 1.15);
     this.dropPickup(e.x, e.y, "gem", expVal);
-    const coinChance = e.boss ? 1 : e.elite ? 1 : 0.09;
-    if (Math.random() < coinChance) this.dropPickup(e.x + rand(-14, 14), e.y + rand(-10, 10), "coin", e.boss ? 150 : e.elite ? 40 : Math.round(rand(2, 6)));
+    const coinChance = e.boss ? 1 : e.elite ? 1 : 0.10;
+    if (Math.random() < coinChance) this.dropPickup(e.x + rand(-14, 14), e.y + rand(-10, 10), "coin", e.boss ? 200 : e.elite ? 65 : Math.round(rand(3, 6)));
     if (e.elite || (e.boss && !(e as Enemy & { isFinal?: boolean }).isFinal)) this.dropPickup(e.x, e.y, "chest", 1);
     if (e.boss && !(e as Enemy & { isFinal?: boolean }).isFinal) audio.resumeBattleBgm();
-    else if (Math.random() < 0.006) this.dropPickup(e.x, e.y, "meat", 30);
+    else if (Math.random() < 0.01) this.dropPickup(e.x, e.y, "meat", 40);
     else if (Math.random() < 0.003) this.dropPickup(e.x, e.y, "magnet", 1);
     else if (Math.random() < 0.002) this.dropPickup(e.x, e.y, "bomb", 1);
     if (e.boss && (e as Enemy & { isFinal?: boolean }).isFinal) {
@@ -686,12 +705,13 @@ export class Engine {
       this.spawnParticle(this.px, this.py - 20, Math.cos(a) * sp, Math.sin(a) * sp - 120, rand(0.7, 1.6), rand(3, 6), ["#F2C84B", "#E86A92", "#7FB8A4", "#8FA8C9"][i % 4]!, 240, "rect");
     }
   }
-  private loseGame() {
+  private loseGame(timeout = false) {
     if (this.over) return;
     this.over = true; this.victory = false; this.overTimer = 1.8;
     audio.defeat(); audio.stopBgm();
     this.shake = 12;
-    this.cb.onBanner("💀 力戰而亡", `${this.hero.name} 的傳說到此為止…`);
+    if (timeout) this.cb.onBanner("⏰ 時間到！", `${this.map.bossName} 仍未倒下，本局敗北`);
+    else this.cb.onBanner("💀 力戰而亡", `${this.hero.name} 的傳說到此為止…`);
   }
 
   // ---------- 敵人 AI ----------
@@ -1057,7 +1077,7 @@ export class Engine {
       w.level++;
       this.cb.onBanner(`🎁 寶箱：${weaponById(w.id).icon} ${weaponById(w.id).name} Lv.${w.level}！`);
     } else if (roll < 0.68) {
-      const got = Math.round(rand(60, 130) * this.goldMul);
+      const got = Math.round(rand(90, 180) * this.goldMul);
       this.coins += got;
       this.cb.onBanner(`🎁 寶箱：🪙 金幣 +${got}`);
     } else if (roll < 0.88) {
@@ -1065,7 +1085,7 @@ export class Engine {
       this.cb.onBanner("🎁 寶箱：❤️ 生命回復 40%");
     } else {
       for (const q of this.pickups) if (q.kind === "gem") q.magnet = true;
-      this.gainExp(25);
+      this.gainExp(50);
       this.cb.onBanner("🎁 寶箱：✨ 經驗大豐收！");
     }
   }
@@ -1120,7 +1140,7 @@ export class Engine {
     while (picks.length < 3) {
       picks.push(picks.length % 2 === 0
         ? { kind: "heal", id: "heal", title: "華佗靈藥", icon: "💊", desc: "立即回復 45% 生命", rarity: "普通", tag: "回復" }
-        : { kind: "gold", id: "gold", title: "金銀財寶", icon: "🪙", desc: "立即獲得 80 金幣", rarity: "普通", tag: "財寶" });
+        : { kind: "gold", id: "gold", title: "金銀財寶", icon: "🪙", desc: "立即獲得 120 金幣", rarity: "普通", tag: "財寶" });
     }
     return picks;
   }
@@ -1154,7 +1174,7 @@ export class Engine {
     } else if (choice.kind === "heal") {
       this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.45);
     } else if (choice.kind === "gold") {
-      this.coins += Math.round(80 * this.goldMul);
+      this.coins += Math.round(120 * this.goldMul);
       audio.coin();
     }
     this.paused = false;
