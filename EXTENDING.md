@@ -11,6 +11,7 @@
 | `client/src/game/data.ts` | 武將 `HEROES`、武器 `WEAPONS`、被動 `PASSIVES`、關卡 `MAPS`、永久強化 `META_UPGRADES`、成就 `ACHIEVEMENTS` 註冊表 |
 | `client/src/game/content.ts` | 敵人 `ENEMIES`、Boss `BOSSES`、怪潮時間表 `TIMELINE` 註冊表 |
 | `client/src/game/engine.ts` | 核心引擎（迴圈/碰撞/生成/升級/渲染/打擊感）＋武器行為註冊表 `WEAPON_BEHAVIORS` |
+| `client/src/game/obstacles.ts` | 地圖實體物件系統：樹/巨石/山丘/城堡城牆等確定性散布、橢圓足跡碰撞、敵人避障繞行、箭矢擋牆與生成保護。新增物件種類：在 `OBSTACLE_DEFS` 加一筆（高度/足跡/繪製尺寸），加入各主題 `THEME_KINDS` 權重，再於 engine `drawObstacle` 加繪製 case |
 | `client/src/game/sprites.ts` | 水墨工筆角色 Canvas 繪製（依 `style` + `colors` + `visual`；一般敵人預渲染快取） |
 | `client/src/game/audio.ts` | CC0 BGM（主選單/戰鬥/Boss）與取樣音效，素材在 `client/src/assets/audio/`，授權見 `CREDITS.md` |
 | `client/src/App.tsx` | 選單 / HUD / 升級三選一 / 結算 UI |

@@ -8,6 +8,10 @@ import { HEROES, WEAPONS, PASSIVES, weaponById, passiveById, type HeroDef, type 
 import { ENEMIES, TIMELINE, MAP_TIMELINES, MAP_ENEMY_WEIGHTS, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, BOSS_WARN_AT_SEC, FINAL_WARN_AT_SEC, RUN_LIMIT_SEC, SEGMENT_SEC, type EnemyDef, type BossDef, type TimelineSegment } from "./content";
 import { drawHero, drawEnemy, drawBoss, setSpriteQuality } from "./sprites";
 import { audio } from "./audio";
+import {
+  obstaclesInRect, resolveCollisions, segmentBlocked, findClearPoint, steerAround, pointBlocked,
+  type Obstacle, type ObstacleHeight,
+} from "./obstacles";
 
 export interface Choice {
   kind: "weapon" | "passive" | "evolve" | "heal" | "gold";
@@ -43,6 +47,10 @@ interface Enemy {
   slowT: number; burnT: number; burnDps: number; poisonT: number; poisonDps: number;
   charmedT: number; elite: boolean; boss: BossDef | null; skillCd: number; skillT: number; attackT: number;
   knockX: number; knockY: number; dead: boolean; summonCd: number;
+  /** 撞牆暈眩（Boss 衝鋒/敵人突進撞上實體物件時） */
+  stunT: number;
+  /** 防卡死：錨點位移監測 + 側移逃逸（物件夾角/怪群擠壓時） */
+  anchorX: number; anchorY: number; stuckT: number; escapeT: number; escapeSide: number;
 }
 interface Projectile {
   x: number; y: number; vx: number; vy: number; dmg: number; radius: number;
@@ -60,7 +68,6 @@ interface SlashFx { x: number; y: number; angle: number; arc: number; radius: nu
 interface RingFx { x: number; y: number; radius: number; maxRadius: number; life: number; color: string; width: number }
 interface BoltFx { x1: number; y1: number; x2: number; y2: number; life: number }
 interface PillarFx { x: number; y: number; life: number; maxLife: number; color: string; width: number; height: number }
-interface TallDecor { x: number; y: number; wy: number; kind: string; seed: number; scale: number }
 interface OwnedWeapon { id: string; level: number; evolved: boolean; timer: number; angle: number; side: number }
 
 const TAU = Math.PI * 2;
@@ -126,6 +133,12 @@ export class Engine {
   addShake(v: number) { if (this.shakeEnabled) this.shake = Math.max(this.shake, v); }
   /** 玩家碰撞半徑：依武將體型 scale 調整（大隻略大、小隻靈活），平衡公平 */
   playerRadius() { return 16 * (this.hero.visual?.scale ?? 1); }
+  /** 目前地圖主題（決定實體物件組） */
+  private theme(): string { return this.map.theme ?? "field"; }
+  /** 把實體位置推出地圖物件（滑牆繞路）；回傳碰撞資訊供撞牆判定 */
+  private resolveEntity(pos: { x: number; y: number }, radius: number) {
+    return resolveCollisions(this.theme(), pos, radius);
+  }
   private camX = 0; private camY = 0;
   private keys = new Set<string>();
   private joyX = 0; private joyY = 0;
@@ -137,7 +150,9 @@ export class Engine {
   private gridPool: Enemy[][] = [];
   private scratchNear: Enemy[] = [];
   private sortScratch: Enemy[] = [];
-  private tallScratch: TallDecor[] = [];
+  private tallScratch: Obstacle[] = [];
+  private obstacleScratch: Obstacle[] = [];
+  private resolveScratch = { x: 0, y: 0 };
   private particlePool: Particle[] = [];
   // 畫質等級 0=高 1=中 2=低：依裝置與實際幀耗時自動調整（降 DPR/粒子/氛圍層）
   private quality: 0 | 1 | 2 = 0;
@@ -426,6 +441,10 @@ export class Engine {
       this.walkPhase += dt * 11;
       if (Math.random() < dt * 6) this.spawnParticle(this.px + rand(-8, 8), this.py + 15, rand(-14, 14), rand(-6, 4), 0.5, rand(2, 4), "rgba(255,250,235,0.5)", 0, "circle");
     }
+    // 實體物件不可穿越：推出並沿邊緣滑行（樹幹/巨石/山丘/城堡城牆/營帳…需繞路）
+    this.resolveScratch.x = this.px; this.resolveScratch.y = this.py;
+    this.resolveEntity(this.resolveScratch, this.playerRadius());
+    this.px = this.resolveScratch.x; this.py = this.resolveScratch.y;
     this.camX = this.px; this.camY = this.py;
   }
 
@@ -507,7 +526,9 @@ export class Engine {
   private spawnEnemy(def: EnemyDef, elite = false, x?: number, y?: number) {
     // 硬上限：包圍/怪潮/召喚等事件路徑也受控，避免敵人無上限累積（精英/Boss 不受限）
     if (!elite && this.enemies.length >= 250) return;
-    const pos = x !== undefined && y !== undefined ? { x, y } : this.spawnPos();
+    const rawPos = x !== undefined && y !== undefined ? { x, y } : this.spawnPos();
+    // 生成保護：敵人不生在實體物件內（就近移到空點）
+    const pos = findClearPoint(this.theme(), rawPos.x, rawPos.y, def.radius * (elite ? 1.7 : 1));
     const tl = this.timeline()[this.segment()]!;
     // 精英血量：8 倍（舊版 22 倍在 8 分鐘節奏下幾乎打不死、寶箱拿不到），並封頂避免力士精英變成無敵牆
     const hp = elite
@@ -521,7 +542,7 @@ export class Engine {
       radius: def.radius * (elite ? 1.7 : 1),
       flash: 0, phase: rand(0, TAU), touchCd: 0, shootCd: rand(1, 2.4), dashCd: rand(1.5, 3), dashT: 0,
       slowT: 0, burnT: 0, burnDps: 0, poisonT: 0, poisonDps: 0, charmedT: 0,
-      elite, boss: null, skillCd: 3, skillT: 0, attackT: 0, knockX: 0, knockY: 0, dead: false, summonCd: rand(4, 7),
+      elite, boss: null, skillCd: 3, skillT: 0, attackT: 0, knockX: 0, knockY: 0, dead: false, summonCd: rand(4, 7), stunT: 0, anchorX: pos.x, anchorY: pos.y, stuckT: 0, escapeT: 0, escapeSide: 1,
     });
   }
   private spawnBoss(bossId: string, isFinal: boolean) {
@@ -530,7 +551,7 @@ export class Engine {
     const bw = this.canvas.clientWidth || 800, bh = this.canvas.clientHeight || 600;
     const ba = Math.random() * TAU;
     const br = Math.max(300, Math.min(bw, bh) / 2 + 46);
-    const pos = { x: this.px + Math.cos(ba) * br, y: this.py + Math.sin(ba) * br * 0.82 };
+    const pos = findClearPoint(this.theme(), this.px + Math.cos(ba) * br, this.py + Math.sin(ba) * br * 0.82, def.radius);
     const mapMul = this.map.id === "hulao" && isFinal ? 1 : 1;
     const e: Enemy = {
       def: enemyById("brute"), x: pos.x, y: pos.y, vx: 0, vy: 0,
@@ -538,7 +559,7 @@ export class Engine {
       damage: def.damage, radius: def.radius, flash: 0, phase: 0, touchCd: 0,
       shootCd: 2, dashCd: 3, dashT: 0, slowT: 0, burnT: 0, burnDps: 0,
       poisonT: 0, poisonDps: 0, charmedT: 0, elite: false, boss: def,
-      skillCd: 3.2, skillT: 0, attackT: 1, knockX: 0, knockY: 0, dead: false, summonCd: 6,
+      skillCd: 3.2, skillT: 0, attackT: 1, knockX: 0, knockY: 0, dead: false, summonCd: 6, stunT: 0, anchorX: pos.x, anchorY: pos.y, stuckT: 0, escapeT: 0, escapeSide: 1,
     };
     (e as Enemy & { isFinal?: boolean }).isFinal = isFinal;
     this.enemies.push(e);
@@ -692,7 +713,9 @@ export class Engine {
       if (g) { g.value += value; return; }
     }
     if (this.pickups.length > 560 && kind !== "chest") return;
-    this.pickups.push({ x, y, vx: rand(-30, 30), vy: rand(-50, -10), kind, value, magnet: false, phase: rand(0, TAU) });
+    // 拾取保護：寶石/寶箱不落在物件內（磁鐵吸取仍可越過物件飛向玩家）
+    const clear = findClearPoint(this.theme(), x, y, kind === "chest" ? 18 : 11);
+    this.pickups.push({ x: clear.x, y: clear.y, vx: rand(-30, 30), vy: rand(-50, -10), kind, value, magnet: false, phase: rand(0, TAU) });
   }
   private hurtPlayer(raw: number) {
     if (this.iframes > 0 || this.over) return;
@@ -813,6 +836,39 @@ export class Engine {
         }
       }
       if (e.boss) this.bossAI(e, dt, d, dx, dy);
+      // 撞牆暈眩中：停步（Boss 衝鋒/突進撞上實體物件的懲罰窗口）
+      if (e.stunT > 0) { e.stunT -= dt; mvx = 0; mvy = 0; }
+      // 防卡死：想移動卻長時間沒位移（物件夾角/怪群擠壓）→ 側移逃逸繞開
+      {
+        const intended = Math.hypot(mvx, mvy);
+        const trying = intended > e.speed * 0.45 && d > e.radius + 64 &&
+          e.dashT <= 0 && e.skillT <= 0 && e.stunT <= 0;
+        if (e.escapeT > 0) {
+          e.escapeT -= dt;
+          const pxn = -dy / d, pyn = dx / d;
+          mvx = (pxn * e.escapeSide * 1.12 + (dx / d) * 0.22) * e.speed * slowMul;
+          mvy = (pyn * e.escapeSide * 1.12 + (dy / d) * 0.22) * e.speed * slowMul;
+          e.anchorX = e.x; e.anchorY = e.y; e.stuckT = 0;
+        } else if (trying) {
+          if (Math.hypot(e.x - e.anchorX, e.y - e.anchorY) > 52) {
+            e.anchorX = e.x; e.anchorY = e.y; e.stuckT = 0;
+          } else {
+            e.stuckT += dt;
+            if (e.stuckT > 1.35) {
+              e.escapeT = 1.05;
+              // 逃逸方向選有空隙的一邊（兩邊都通/都堵時交替）
+              const pxn = -dy / d, pyn = dx / d;
+              const clearPlus = !pointBlocked(this.theme(), e.x + pxn * 86, e.y + pyn * 86, e.radius);
+              const clearMinus = !pointBlocked(this.theme(), e.x - pxn * 86, e.y - pyn * 86, e.radius);
+              e.escapeSide = clearPlus && !clearMinus ? 1 : clearMinus && !clearPlus ? -1 : -e.escapeSide;
+              e.stuckT = 0;
+              e.anchorX = e.x; e.anchorY = e.y;
+            }
+          }
+        } else {
+          e.anchorX = e.x; e.anchorY = e.y; e.stuckT = 0;
+        }
+      }
       // 分離（避免完全重疊）
       const near = this.enemiesNearInto(e.x, e.y, e.radius + 14, this.scratchNear);
       for (const o of near) {
@@ -821,9 +877,42 @@ export class Engine {
         const sd = Math.hypot(sx, sy);
         if (sd > 0.1 && sd < e.radius + o.radius) { mvx += (sx / sd) * 46; mvy += (sy / sd) * 46; }
       }
+      // 避障繞行：前方有實體物件時切線轉向繞邊緣走，不頂牆卡死
+      // （突進/Boss 衝鋒中不轉向，撞上高物會暈眩，見下方）
+      const mvLen = Math.hypot(mvx, mvy);
+      if (mvLen > 12 && e.dashT <= 0 && e.skillT <= 0 && e.stunT <= 0 && e.escapeT <= 0) {
+        const avoid = steerAround(this.theme(), e.x, e.y, e.radius, mvx / mvLen, mvy / mvLen, Math.sin(e.phase) >= 0 ? 1 : -1);
+        mvx += avoid.x * e.speed * 1.3;
+        mvy += avoid.y * e.speed * 1.3;
+      }
       e.x += (mvx + e.knockX) * dt;
       e.y += (mvy + e.knockY) * dt;
       e.knockX *= Math.pow(0.0018, dt); e.knockY *= Math.pow(0.0018, dt);
+      // 實體物件不可穿越：推出滑牆（含擊退推入的情況）
+      this.resolveScratch.x = e.x; this.resolveScratch.y = e.y;
+      const hit = this.resolveEntity(this.resolveScratch, e.radius);
+      e.x = this.resolveScratch.x; e.y = this.resolveScratch.y;
+      if (hit.hit && hit.depth > 2.5) {
+        if (e.boss && e.skillT > 0 && hit.hitHigh) {
+          // Boss 衝鋒撞上城牆/山丘/巨石：停頓暈眩 + 震動 + 塵土（輸出窗口）
+          e.skillT = 0; e.stunT = 1.15; e.skillCd = Math.max(e.skillCd, 1.7);
+          e.vx = 0; e.vy = 0;
+          this.addShake(9); this.hitstop = Math.max(this.hitstop, 0.05);
+          audio.explosion();
+          this.addText(e.x, e.y - e.radius - 36, "💥 撞牆暈眩！", "#F2C84B", 21);
+          this.rings.push({ x: e.x, y: e.y, radius: 14, maxRadius: 150, life: 0.45, color: "#C9B896", width: 8 });
+          for (let i = 0; i < 22; i++) {
+            const a = Math.random() * TAU, sp = rand(50, 260);
+            this.spawnParticle(e.x, e.y + rand(-8, 14), Math.cos(a) * sp, Math.sin(a) * sp * 0.5 - rand(20, 90), rand(0.4, 0.9), rand(3, 7), ["#C9B896", "#E8DCC0", "#8A7A5F"][i % 3]!, 260, i % 3 === 0 ? "rect" : "circle");
+          }
+        } else if (e.dashT > 0) {
+          // 突進敵人撞牆：中斷突進、短暫暈眩
+          e.dashT = 0; e.stunT = Math.max(e.stunT, 0.38);
+          for (let i = 0; i < 8; i++) {
+            this.spawnParticle(e.x, e.y + rand(-6, 10), rand(-90, 90), rand(-80, -10), 0.4, rand(2.5, 5), "#C9B896", 240, "circle");
+          }
+        }
+      }
       // 接觸玩家
       if (e.charmedT <= 0 && dist2(e.x, e.y, this.px, this.py) < (e.radius + this.playerRadius()) ** 2 && e.touchCd <= 0) {
         e.touchCd = 0.65; e.attackT = 1;
@@ -831,7 +920,9 @@ export class Engine {
       }
       // 太遠的敵人回收到玩家附近（保持壓力）
       if (!e.boss && dist2(e.x, e.y, this.px, this.py) > 1500 * 1500) {
-        const pos = this.spawnPos(); e.x = pos.x; e.y = pos.y;
+        const raw = this.spawnPos();
+        const pos = findClearPoint(this.theme(), raw.x, raw.y, e.radius);
+        e.x = pos.x; e.y = pos.y;
       }
     }
     let ew = 0;
@@ -927,6 +1018,8 @@ export class Engine {
     let hitCount = 0;
     for (const e of this.enemiesNear(this.px, this.py, radius)) {
       if (e.charmedT > 0) continue;
+      // 高物（城牆/山丘/巨石）擋斬擊視線；低矮物件可越過
+      if (segmentBlocked(this.theme(), this.px, this.py, e.x, e.y, "high")) continue;
       let da = Math.atan2(e.y - this.py, e.x - this.px) - angle;
       while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
       if (Math.abs(da) <= arc / 2 + Math.atan2(e.radius, Math.max(30, Math.hypot(e.x - this.px, e.y - this.py)))) {
@@ -952,6 +1045,8 @@ export class Engine {
     let hitCount = 0;
     for (const e of this.enemiesNear(x, y, radius)) {
       if (e.charmedT > 0 || e === opts.exclude) continue;
+      // 爆炸被高物遮擋的敵人不受傷（躲城牆後有效，低矮物件擋不住）
+      if (segmentBlocked(this.theme(), x, y, e.x, e.y, "high")) continue;
       const d = Math.hypot(e.x - x, e.y - y) || 1;
       this.damageEnemy(e, dmg, knock, (e.x - x) / d, (e.y - y) / d, { burn: opts.burn, slow: opts.slow });
       hitCount++;
@@ -977,9 +1072,28 @@ export class Engine {
   }
 
   // ---------- 投射物 / 區域 / 預警 ----------
+  /** 投射物被哪種高度的物件擋下：箭矢被樹幹、營帳與高物擋（躲物件後可避箭）；
+   *  槍影/風刃/雙環/騎兵/火球只被高物（城牆/山丘/巨石）擋；
+   *  拋射（石彈/火雨）與魅惑越過一切。 */
+  private projectileBlockHeight(kind: string): ObstacleHeight | null {
+    switch (kind) {
+      case "arrow": return "mid";
+      case "spear": case "lance": case "wind": case "ring": case "horse": case "fireball": return "high";
+      default: return null; // bomb / meteor / heart：拋射或魔法，越過物件
+    }
+  }
+  private projectileImpactFx(p: Projectile) {
+    const n = p.kind === "horse" ? 16 : 7;
+    for (let i = 0; i < n; i++) {
+      this.spawnParticle(p.x, p.y + rand(-6, 8), rand(-110, 110), rand(-110, -10), rand(0.3, 0.6), rand(2.5, 5.5),
+        ["#C9B896", "#E8DCC0", "#FFF3D6"][i % 3]!, 280, i % 3 === 0 ? "spark" : "circle");
+    }
+    if (p.kind === "horse") { this.addShake(3.5); audio.hit(); }
+  }
   private updateProjectiles(dt: number) {
     for (const p of this.projectiles) {
       p.life -= dt;
+      const ox = p.x, oy = p.y;
       if (p.homing > 0) {
         const t = this.nearestEnemy(p.x, p.y, 460);
         if (t) {
@@ -997,6 +1111,13 @@ export class Engine {
       if (p.kind === "meteor" && Math.random() < dt * 30) this.spawnParticle(p.x + rand(-8, 8), p.y - rand(0, 18), rand(-24, 24), rand(-70, -20), 0.42, rand(3.5, 6.5), "#F28C4B", -30, "circle");
       if (p.life <= 0) {
         if (p.kind === "meteor") this.meteorExplode(p);
+        continue;
+      }
+      // 實體物件擋投射物（依類型與物件高度判定）
+      const blockH = this.projectileBlockHeight(p.kind);
+      if (blockH && segmentBlocked(this.theme(), ox, oy, p.x, p.y, blockH, 2)) {
+        p.life = 0;
+        this.projectileImpactFx(p);
         continue;
       }
       for (const e of this.enemiesNear(p.x, p.y, p.radius + 6)) {
@@ -1018,7 +1139,15 @@ export class Engine {
     { let w = 0; for (let i = 0; i < this.projectiles.length; i++) { const p = this.projectiles[i]!; if (p.life > 0) this.projectiles[w++] = p; } this.projectiles.length = w; }
     for (const p of this.eProjectiles) {
       p.life -= dt;
+      const ox = p.x, oy = p.y;
       p.x += p.vx * dt; p.y += p.vy * dt;
+      // 敵箭被樹幹/營帳/城牆擋下、火球被高物擋下：躲物件後可避箭
+      const blockH = this.projectileBlockHeight(p.kind);
+      if (p.life > 0 && blockH && segmentBlocked(this.theme(), ox, oy, p.x, p.y, blockH, 2)) {
+        p.life = 0;
+        this.projectileImpactFx(p);
+        continue;
+      }
       if (p.life > 0 && dist2(p.x, p.y, this.px, this.py - 8) < (p.radius + this.playerRadius() - 1) ** 2) {
         p.life = 0;
         this.hurtPlayer(p.dmg);
@@ -1034,6 +1163,8 @@ export class Engine {
         z.tick = 0.34;
         for (const e of this.enemiesNear(z.x, z.y, z.radius)) {
           if (e.charmedT > 0) continue;
+          // 區域效果被高物遮擋處不生效（落雷自天而降除外）；低矮物件可越過
+          if (z.kind !== "storm" && segmentBlocked(this.theme(), z.x, z.y, e.x, e.y, "high")) continue;
           if (z.kind === "poison") this.damageEnemy(e, z.dps * 0.34, 0, 0, 0, { poison: z.dps * 0.5, noCrit: true });
           else if (z.kind === "fire") this.damageEnemy(e, z.dps * 0.34, 20, (e.x - z.x) / 80, (e.y - z.y) / 80, { burn: z.dps * 0.45, noCrit: true });
           else if (z.kind === "frost") this.damageEnemy(e, z.dps * 0.34, 12, (e.x - z.x) / 80, (e.y - z.y) / 80, { slow: 1.1, noCrit: true });
@@ -1617,7 +1748,7 @@ export class Engine {
 
   private drawEntities(
     c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (y: number) => number,
-    W: number, H: number, tallDecor: TallDecor[],
+    W: number, H: number, tallDecor: Obstacle[],
   ) {
     const sorted = this.sortScratch;
     sorted.length = 0;
@@ -1684,10 +1815,10 @@ export class Engine {
     // 依 y 合併排序：敵人、玩家、高裝飾物（樹/營帳/城牆）互相遮擋，營造景深
     while (ei < sorted.length || ti < tall.length || !playerDrawn) {
       const nextEnemyY = ei < sorted.length ? sorted[ei]!.y : Infinity;
-      const nextTallY = ti < tall.length ? tall[ti]!.wy : Infinity;
+      const nextTallY = ti < tall.length ? tall[ti]!.y : Infinity;
       const playerY = playerDrawn ? Infinity : this.py;
       if (playerY <= nextEnemyY && playerY <= nextTallY) drawPlayer();
-      else if (nextTallY <= nextEnemyY) { this.drawTallDecor(c, tall[ti]!); ti++; }
+      else if (nextTallY <= nextEnemyY) { this.drawObstacle(c, tall[ti]!, sx, sy); ti++; }
       else { drawOneEnemy(sorted[ei]!); ei++; }
     }
   }
@@ -2345,7 +2476,7 @@ export class Engine {
     }
   }
 
-  private drawGround(c: CanvasRenderingContext2D, camX: number, camY: number, W: number, H: number): TallDecor[] {
+  private drawGround(c: CanvasRenderingContext2D, camX: number, camY: number, W: number, H: number): Obstacle[] {
     const theme = this.map.theme ?? "field";
     const fortress = theme === "fortress";
     const accent = this.map.accent ?? "#E8C84A";
@@ -2397,7 +2528,6 @@ export class Engine {
     const tile = 128;
     const x0 = Math.floor(camX / tile), x1 = Math.floor((camX + W) / tile);
     const y0 = Math.floor(camY / tile), y1 = Math.floor((camY + H) / tile);
-    const tall: TallDecor[] = [];
     for (let gx = x0; gx <= x1; gx++) {
       for (let gy = y0; gy <= y1; gy++) {
         const x = gx * tile - camX, y = gy * tile - camY;
@@ -2530,50 +2660,40 @@ export class Engine {
             }
           }
         }
-        // 高裝飾物（進 y 排序，與角色互相遮擋）
-        const wx = gx * tile + 30 + h2 * 68;
-        const wy = gy * tile + 58 + h3 * 48;
-        const sx2 = wx - camX, sy2 = wy - camY;
-        const seed = h1 * 100 + h2 * 10 + h3;
-        if (theme === "river") {
-          if (h1 < 0.016) tall.push({ x: sx2, y: sy2, wy, kind: "sail", seed, scale: 0.92 + h3 * 0.26 });
-          else if (h1 < 0.034) tall.push({ x: sx2, y: sy2, wy, kind: "reed", seed, scale: 0.92 + h2 * 0.3 });
-          else if (h1 < 0.046) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
-          else if (h1 < 0.056) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
-        } else if (theme === "road") {
-          if (h1 < 0.014) tall.push({ x: sx2, y: sy2, wy, kind: "signpost", seed, scale: 0.95 + h3 * 0.2 });
-          else if (h1 < 0.028) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.9 + h3 * 0.3 });
-          else if (h1 < 0.040) tall.push({ x: sx2, y: sy2, wy, kind: "fence", seed, scale: 1 });
-          else if (h1 < 0.050) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
-          else if (h1 < 0.060) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
-        } else if (theme === "autumn") {
-          if (h1 < 0.026) tall.push({ x: sx2, y: sy2, wy, kind: "maple", seed, scale: 0.92 + h3 * 0.32 });
-          else if (h1 < 0.038) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
-          else if (h1 < 0.048) tall.push({ x: sx2, y: sy2, wy, kind: "crate", seed, scale: 0.92 + h2 * 0.24 });
-          else if (h1 < 0.056) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
-        } else if (!fortress) {
-          if (h1 < 0.030) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.92 + h3 * 0.34 });
-          else if (h1 < 0.045) tall.push({ x: sx2, y: sy2, wy, kind: "tent", seed, scale: 0.95 + h2 * 0.22 });
-          else if (h1 < 0.055) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
-          else if (h1 < 0.065) tall.push({ x: sx2, y: sy2, wy, kind: "fence", seed, scale: 1 });
-          else if (h1 < 0.072) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
-        } else {
-          if (h1 < 0.012) tall.push({ x: sx2, y: sy2, wy, kind: "wall", seed, scale: 0.95 + h3 * 0.25 });
-          else if (h1 < 0.020) tall.push({ x: sx2, y: sy2, wy, kind: "tower", seed, scale: 0.92 + h2 * 0.24 });
-          else if (h1 < 0.035) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
-          else if (h1 < 0.047) tall.push({ x: sx2, y: sy2, wy, kind: "flag", seed, scale: 0.95 + h2 * 0.2 });
-          else if (h1 < 0.058) tall.push({ x: sx2, y: sy2, wy, kind: "barrel", seed, scale: 0.92 + h3 * 0.24 });
-          else if (h1 < 0.068) tall.push({ x: sx2, y: sy2, wy, kind: "crate", seed, scale: 0.92 + h2 * 0.24 });
-        }
       }
     }
-    return tall;
+    // 實體地圖物件（樹/巨石/山丘/城堡…）：由障礙系統確定性散布，進 y 排序與角色互相遮擋
+    return obstaclesInRect(theme, camX, camY, camX + W, camY + H, this.obstacleScratch);
   }
 
-  private drawTallDecor(c: CanvasRenderingContext2D, d: TallDecor) {
-    const { x, y, seed } = d;
-    const s = d.scale;
+  private drawObstacle(c: CanvasRenderingContext2D, ob: Obstacle, sx: (x: number) => number, sy: (y: number) => number) {
+    const x = sx(ob.x), y = sy(ob.y);
+    const seed = ob.seed;
+    const s = ob.scale;
     const accent = this.map.accent ?? "#E8C84A";
+    // 玩家在高物後方被遮擋時，物件半透明（看得見自己，不會被樹冠/城堡吞掉）
+    let alpha = 1;
+    if ((ob.height === "high" || ob.height === "mid") &&
+        this.py < ob.y + 6 && this.py > ob.y - ob.drawH &&
+        Math.abs(this.px - ob.x) < ob.drawW * 0.52) {
+      alpha = 0.46;
+    }
+    // 足跡底影：標示實體範圍（不可穿越區一目了然，又不搶眼）
+    if (ob.colliders.length) {
+      c.save();
+      c.globalAlpha = alpha;
+      for (const col of ob.colliders) {
+        const cxp = sx(col.cx), cyp = sy(col.cy);
+        const g = c.createRadialGradient(cxp, cyp, 2, cxp, cyp, col.rx * 1.18);
+        g.addColorStop(0, "rgba(43,54,45,0.20)");
+        g.addColorStop(0.78, "rgba(43,54,45,0.13)");
+        g.addColorStop(1, "rgba(43,54,45,0)");
+        c.save(); c.translate(cxp, cyp); c.scale(1, Math.max(0.3, col.ry / col.rx)); c.translate(-cxp, -cyp);
+        c.fillStyle = g; c.beginPath(); c.arc(cxp, cyp, col.rx * 1.18, 0, TAU); c.fill();
+        c.restore();
+      }
+      c.restore();
+    }
     const shadow = (rx: number, strength = 0.22) => {
       const g = c.createRadialGradient(x, y + 4 * s, 2, x, y + 4 * s, rx * s);
       g.addColorStop(0, `rgba(43,54,45,${strength})`);
@@ -2583,9 +2703,10 @@ export class Engine {
       c.restore();
     };
     c.save();
+    c.globalAlpha = alpha;
     c.translate(x, y);
     c.scale(s, s);
-    switch (d.kind) {
+    switch (ob.kind) {
       case "tree": {
         shadow(30, 0.24);
         // 樹幹與枝椏
@@ -2598,6 +2719,21 @@ export class Engine {
         c.quadraticCurveTo(0, 7, -5.5, 4);
         c.closePath(); c.fill();
         c.strokeStyle = "rgba(74,52,34,0.55)"; c.lineWidth = 1.2; c.stroke();
+        // 樹根（實體感：根盤抓住地面，標示不可穿越的樹幹足跡）
+        c.strokeStyle = "#6E4E34"; c.lineWidth = 3.2; c.lineCap = "round";
+        c.beginPath(); c.moveTo(-3.5, 2); c.quadraticCurveTo(-10, 5, -15, 8); c.stroke();
+        c.beginPath(); c.moveTo(3.5, 2); c.quadraticCurveTo(10, 5, 15, 8); c.stroke();
+        c.lineWidth = 2.4;
+        c.beginPath(); c.moveTo(0, 4); c.quadraticCurveTo(-2, 8, -6, 10.5); c.stroke();
+        c.beginPath(); c.moveTo(1.5, 4); c.quadraticCurveTo(4, 8, 8, 10); c.stroke();
+        c.strokeStyle = "rgba(96,132,88,0.8)"; c.lineWidth = 1.8;
+        for (let i = 0; i < 5; i++) {
+          const gx2 = -17 + i * 8.5;
+          const sway2 = Math.sin(this.time * 2.4 + seed + i * 1.2) * 1.5;
+          c.beginPath(); c.moveTo(gx2, 9);
+          c.quadraticCurveTo(gx2 + sway2, 3, gx2 + sway2 * 1.7, -2 - (i % 3) * 2);
+          c.stroke();
+        }
         c.strokeStyle = "#7A5A3E"; c.lineWidth = 3.6; c.lineCap = "round";
         c.beginPath(); c.moveTo(-1, -24); c.quadraticCurveTo(-11, -31, -16, -38); c.stroke();
         c.beginPath(); c.moveTo(1.5, -26); c.quadraticCurveTo(10, -33, 15, -40); c.stroke();
@@ -2745,7 +2881,7 @@ export class Engine {
         c.fillStyle = "rgba(255,255,255,0.8)"; c.beginPath(); c.arc(-1.2, -59.8, 1.25, 0, TAU); c.fill();
         const wave = Math.sin(this.time * 3.8 + seed) * 3;
         const wave2 = Math.cos(this.time * 3.1 + seed) * 2.2;
-        const flagCol = d.kind === "banner" ? accent : "#C65D4E";
+        const flagCol = ob.kind === "banner" ? accent : "#C65D4E";
         const flagG = c.createLinearGradient(0, -56, 34, -34);
         flagG.addColorStop(0, flagCol); flagG.addColorStop(1, flagCol + "CC");
         c.fillStyle = flagG;
@@ -3066,6 +3202,21 @@ export class Engine {
         c.quadraticCurveTo(0, 7, -5.5, 4);
         c.closePath(); c.fill();
         c.strokeStyle = "rgba(74,52,34,0.55)"; c.lineWidth = 1.2; c.stroke();
+        // 樹根（實體感：根盤抓住地面，標示不可穿越的樹幹足跡）
+        c.strokeStyle = "#6E4E34"; c.lineWidth = 3.2; c.lineCap = "round";
+        c.beginPath(); c.moveTo(-3.5, 2); c.quadraticCurveTo(-10, 5, -15, 8); c.stroke();
+        c.beginPath(); c.moveTo(3.5, 2); c.quadraticCurveTo(10, 5, 15, 8); c.stroke();
+        c.lineWidth = 2.4;
+        c.beginPath(); c.moveTo(0, 4); c.quadraticCurveTo(-2, 8, -6, 10.5); c.stroke();
+        c.beginPath(); c.moveTo(1.5, 4); c.quadraticCurveTo(4, 8, 8, 10); c.stroke();
+        c.strokeStyle = "rgba(96,132,88,0.8)"; c.lineWidth = 1.8;
+        for (let i = 0; i < 5; i++) {
+          const gx2 = -17 + i * 8.5;
+          const sway2 = Math.sin(this.time * 2.4 + seed + i * 1.2) * 1.5;
+          c.beginPath(); c.moveTo(gx2, 9);
+          c.quadraticCurveTo(gx2 + sway2, 3, gx2 + sway2 * 1.7, -2 - (i % 3) * 2);
+          c.stroke();
+        }
         c.strokeStyle = "#6E4E34"; c.lineWidth = 3.6; c.lineCap = "round";
         c.beginPath(); c.moveTo(-1, -24); c.quadraticCurveTo(-11, -31, -16, -38); c.stroke();
         c.beginPath(); c.moveTo(1.5, -26); c.quadraticCurveTo(10, -33, 15, -40); c.stroke();
@@ -3096,7 +3247,370 @@ export class Engine {
           c.beginPath();
           c.moveTo(0, -4.2); c.quadraticCurveTo(3.6, -1, 0, 4.2); c.quadraticCurveTo(-3.6, -1, 0, -4.2);
           c.fill(); c.restore();
-          c.globalAlpha = 1;
+          c.globalAlpha = alpha;
+        }
+        break;
+      }
+      case "rock": { // 巨石：多切面岩體 + 層理 + 青苔 + 裂紋（高物，擋箭）
+        shadow(46, 0.26);
+        const palettes: [string, string, string][] = [
+          ["#CFC8B8", "#9A9484", "#6E685C"], // 灰岩
+          ["#D8C4A8", "#AE9678", "#7E6A52"], // 砂岩
+          ["#BCC8CC", "#8A9AA0", "#5E6E74"], // 青石
+        ];
+        const [hi, mid, dark] = palettes[ob.variant % 3]!;
+        const sd = Math.round(seed * 10);
+        // 側邊小岩（先畫，襯托主岩）
+        for (const [ox, oy, os] of [[-40, 6, 0.52], [42, 8, 0.44]] as const) {
+          const g = c.createLinearGradient(ox, oy - 34 * os, ox, oy + 10 * os);
+          g.addColorStop(0, mid); g.addColorStop(1, dark);
+          c.fillStyle = g;
+          c.beginPath();
+          c.moveTo(ox - 30 * os, oy + 8 * os);
+          c.lineTo(ox - 22 * os, oy - 18 * os);
+          c.lineTo(ox - 4 * os, oy - 34 * os);
+          c.lineTo(ox + 20 * os, oy - 26 * os);
+          c.lineTo(ox + 30 * os, oy + 2 * os);
+          c.lineTo(ox + 14 * os, oy + 10 * os);
+          c.closePath(); c.fill();
+          c.strokeStyle = "rgba(58,52,44,0.45)"; c.lineWidth = 1.3; c.lineJoin = "round"; c.stroke();
+        }
+        // 主岩體
+        const bodyG = c.createLinearGradient(-38, -72, 34, 14);
+        bodyG.addColorStop(0, hi); bodyG.addColorStop(0.55, mid); bodyG.addColorStop(1, dark);
+        c.fillStyle = bodyG;
+        c.beginPath();
+        c.moveTo(-42, 12);
+        c.lineTo(-38, -26); c.lineTo(-24, -56); c.lineTo(-6, -72);
+        c.lineTo(18, -66); c.lineTo(36, -42); c.lineTo(42, -8);
+        c.lineTo(30, 12); c.quadraticCurveTo(0, 18, -42, 12);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(58,52,44,0.55)"; c.lineWidth = 1.8; c.lineJoin = "round"; c.stroke();
+        // 切面：左亮面 / 右暗面 / 頂面
+        c.fillStyle = "rgba(255,250,235,0.38)";
+        c.beginPath();
+        c.moveTo(-24, -56); c.lineTo(-6, -72); c.lineTo(4, -40); c.lineTo(-12, -18); c.lineTo(-30, -30);
+        c.closePath(); c.fill();
+        c.fillStyle = "rgba(43,40,34,0.20)";
+        c.beginPath();
+        c.moveTo(18, -66); c.lineTo(36, -42); c.lineTo(42, -8); c.lineTo(30, 12); c.lineTo(14, -6); c.lineTo(8, -38);
+        c.closePath(); c.fill();
+        c.fillStyle = "rgba(255,252,240,0.5)";
+        c.beginPath();
+        c.moveTo(-6, -72); c.lineTo(18, -66); c.lineTo(8, -52); c.lineTo(-14, -56);
+        c.closePath(); c.fill();
+        // 層理線（沉積紋）
+        c.strokeStyle = "rgba(70,62,50,0.35)"; c.lineWidth = 1.5; c.lineCap = "round";
+        for (let i = 0; i < 4; i++) {
+          const ly = -44 + i * 15 + hash2(sd + i * 7, 3) * 5;
+          c.beginPath();
+          c.moveTo(-34 + i * 2.5, ly + 6);
+          c.quadraticCurveTo(-6, ly - 3, 30 - i * 3, ly + 4);
+          c.stroke();
+        }
+        // 裂紋
+        c.strokeStyle = "rgba(52,46,38,0.55)"; c.lineWidth = 1.6;
+        c.beginPath();
+        c.moveTo(2, -62); c.lineTo(-3, -44); c.lineTo(5, -30); c.lineTo(1, -14);
+        c.stroke();
+        c.lineWidth = 1.2;
+        c.beginPath(); c.moveTo(-3, -44); c.lineTo(-15, -36); c.stroke();
+        c.beginPath(); c.moveTo(5, -30); c.lineTo(17, -24); c.stroke();
+        // 青苔與小草
+        c.fillStyle = "rgba(110,146,100,0.55)";
+        for (let i = 0; i < 5; i++) {
+          const mx = -30 + hash2(sd + i * 11, 8) * 58;
+          const my = -8 + hash2(i * 13, sd) * 16;
+          c.beginPath(); c.ellipse(mx, my, 7 + hash2(i, sd) * 6, 3.4, hash2(sd, i) * 2, 0, TAU); c.fill();
+        }
+        c.strokeStyle = "rgba(96,132,88,0.85)"; c.lineWidth = 1.9; c.lineCap = "round";
+        for (let i = 0; i < 6; i++) {
+          const gx2 = -40 + i * 15 + hash2(sd + i * 5, 2) * 7;
+          const sway = Math.sin(this.time * 2.3 + seed + i) * 1.6;
+          c.beginPath(); c.moveTo(gx2, 13);
+          c.quadraticCurveTo(gx2 + sway, 5, gx2 + sway * 1.7, -1 - hash2(i, sd + 4) * 5);
+          c.stroke();
+        }
+        // 頂部小石與高光點
+        c.fillStyle = hi;
+        c.beginPath(); c.ellipse(14, -68, 8, 5, 0.3, 0, TAU); c.fill();
+        c.fillStyle = "rgba(255,255,255,0.65)";
+        c.beginPath(); c.ellipse(-16, -60, 6.5, 3.2, -0.5, 0, TAU); c.fill();
+        break;
+      }
+      case "hill": { // 山丘：層疊等高線 + 草坡漸層 + 岩露頭 + 丘頂松（高物，需繞路）
+        shadow(92, 0.24);
+        const sd = Math.round(seed * 10);
+        const autumn = this.theme() === "autumn";
+        const river = this.theme() === "river";
+        const grassHi = autumn ? "#DDBB7E" : river ? "#A8C8AC" : "#A9C49A";
+        const grassMid = autumn ? "#C4A468" : river ? "#7FA98C" : "#84A878";
+        const grassLo = autumn ? "#9A7E4E" : river ? "#5E8470" : "#5E7E5C";
+        // 主丘體（多層等高線由外而內）
+        const layers: [number, number, number, string][] = [
+          [98, 14, 46, grassLo], [84, 4, 42, grassMid], [66, -8, 38, grassMid],
+          [48, -20, 33, grassHi], [31, -31, 27, grassHi],
+        ];
+        for (const [rx, cy, ry, col] of layers) {
+          const g = c.createLinearGradient(0, cy - ry, 0, cy + ry);
+          g.addColorStop(0, col); g.addColorStop(1, grassLo);
+          c.fillStyle = g;
+          c.beginPath(); c.ellipse(0, cy, rx, ry, 0, Math.PI, TAU); // 上半弧
+          c.quadraticCurveTo(rx * 0.92, cy + ry * 0.72, 0, cy + ry * 0.8);
+          c.quadraticCurveTo(-rx * 0.92, cy + ry * 0.72, -rx, cy);
+          c.closePath(); c.fill();
+        }
+        // 等高線墨弧
+        c.strokeStyle = "rgba(58,74,56,0.34)"; c.lineWidth = 1.6; c.lineCap = "round";
+        for (const [rx, cy, ry] of layers.slice(1)) {
+          c.beginPath(); c.ellipse(0, cy, rx, ry, 0, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
+        }
+        // 坡面光影：左上亮、右下暗
+        c.fillStyle = "rgba(255,250,225,0.20)";
+        c.beginPath(); c.ellipse(-30, -34, 38, 20, -0.45, 0, TAU); c.fill();
+        c.fillStyle = "rgba(43,58,44,0.16)";
+        c.beginPath(); c.ellipse(46, 8, 42, 22, 0.35, 0, TAU); c.fill();
+        // 岩石露頭
+        for (const [ox, oy, os] of [[-58, 16, 1], [62, 20, 0.8], [30, -16, 0.55]] as const) {
+          const g = c.createLinearGradient(ox, oy - 16 * os, ox, oy + 8 * os);
+          g.addColorStop(0, "#CFC8B8"); g.addColorStop(1, "#7E786C");
+          c.fillStyle = g;
+          c.beginPath();
+          c.moveTo(ox - 17 * os, oy + 7 * os);
+          c.lineTo(ox - 11 * os, oy - 10 * os);
+          c.lineTo(ox + 2 * os, oy - 17 * os);
+          c.lineTo(ox + 15 * os, oy - 8 * os);
+          c.lineTo(ox + 17 * os, oy + 6 * os);
+          c.closePath(); c.fill();
+          c.strokeStyle = "rgba(58,52,44,0.42)"; c.lineWidth = 1.2; c.lineJoin = "round"; c.stroke();
+          c.fillStyle = "rgba(255,252,240,0.5)";
+          c.beginPath(); c.ellipse(ox - 4 * os, oy - 12 * os, 6 * os, 3 * os, -0.4, 0, TAU); c.fill();
+        }
+        // 丘頂松樹（水墨松：彎幹 + 雲片樹冠）
+        const sway = Math.sin(this.time * 1.2 + seed) * 1.3;
+        c.strokeStyle = "#5C4633"; c.lineWidth = 4.4; c.lineCap = "round";
+        c.beginPath(); c.moveTo(-14, -44);
+        c.quadraticCurveTo(-18, -62, -10, -76);
+        c.stroke();
+        c.lineWidth = 2.8;
+        c.beginPath(); c.moveTo(-13, -64); c.quadraticCurveTo(-26, -70, -34, -68); c.stroke();
+        c.beginPath(); c.moveTo(-11, -72); c.quadraticCurveTo(2, -80, 12, -78); c.stroke();
+        const pineCol = autumn ? "#B85C3E" : "#4E7260";
+        const pineHi = autumn ? "#D97A3C" : "#6E9478";
+        for (const [px2, py2, pr] of [[-34, -72, 15], [12, -82, 16], [-10, -88, 18], [-24, -82, 13]] as const) {
+          const g = c.createRadialGradient(px2 + sway - pr * 0.3, py2 - pr * 0.35, 2, px2 + sway, py2, pr);
+          g.addColorStop(0, pineHi); g.addColorStop(1, pineCol);
+          c.fillStyle = g;
+          c.save(); c.translate(px2 + sway, py2); c.scale(1, 0.52);
+          c.beginPath(); c.arc(0, 0, pr, 0, TAU); c.fill();
+          c.restore();
+        }
+        c.strokeStyle = "rgba(43,54,46,0.4)"; c.lineWidth = 1.4;
+        for (let i = 0; i < 5; i++) {
+          const px2 = -30 + hash2(sd + i * 7, 6) * 44 + sway;
+          const py2 = -86 + hash2(i * 9, sd) * 14;
+          c.beginPath(); c.arc(px2, py2, 6.5, 0.3, 2.4); c.stroke();
+        }
+        // 坡面草簇與野花
+        c.strokeStyle = autumn ? "rgba(160,120,64,0.8)" : "rgba(84,118,80,0.85)";
+        c.lineWidth = 1.8; c.lineCap = "round";
+        for (let i = 0; i < 9; i++) {
+          const gx2 = -76 + hash2(sd + i * 13, 4) * 152;
+          const gy2 = 26 - Math.abs(gx2) * 0.34 + hash2(i * 7, sd + 2) * 12;
+          const sw = Math.sin(this.time * 2.4 + seed + i * 1.3) * 1.8;
+          c.beginPath(); c.moveTo(gx2, gy2);
+          c.quadraticCurveTo(gx2 + sw, gy2 - 6, gx2 + sw * 1.7, gy2 - 10 - hash2(i, sd) * 4);
+          c.stroke();
+          if (i % 3 === 0) {
+            c.fillStyle = i % 2 ? "#F2B8CC" : "#F8E6A0";
+            c.beginPath(); c.arc(gx2 + sw * 1.7, gy2 - 12, 2.6, 0, TAU); c.fill();
+          }
+        }
+        break;
+      }
+      case "castle": { // 城堡：雙塔 + 主樓 + 城門 + 瓦簷 + 旗幟（高物，擋箭擋衝鋒）
+        shadow(104, 0.28);
+        const sd = Math.round(seed * 10);
+        const stoneHi = "#D8C6A4", stoneMid = "#B4A07E", stoneLo = "#8A7A5F";
+        const roofHi = "#7E8CA0", roofLo = "#4E5E74";
+        const tower = (tx: number, tw: number, th: number) => {
+          const g = c.createLinearGradient(tx - tw / 2, -th, tx + tw / 2, 10);
+          g.addColorStop(0, stoneHi); g.addColorStop(0.6, stoneMid); g.addColorStop(1, stoneLo);
+          c.fillStyle = g;
+          c.beginPath();
+          c.moveTo(tx - tw / 2 - 3, 10); c.lineTo(tx - tw / 2, -th);
+          c.lineTo(tx + tw / 2, -th); c.lineTo(tx + tw / 2 + 3, 10);
+          c.closePath(); c.fill();
+          c.strokeStyle = "rgba(100,84,62,0.55)"; c.lineWidth = 1.5; c.stroke();
+          // 石磚縫
+          c.strokeStyle = "rgba(110,94,72,0.38)"; c.lineWidth = 1.3;
+          for (let row = 0; row < Math.floor(th / 15); row++) {
+            const ry = -th + 14 + row * 15;
+            c.beginPath(); c.moveTo(tx - tw / 2 + 1, ry); c.lineTo(tx + tw / 2 - 1, ry); c.stroke();
+            const bx = tx + ((row % 2) * 2 - 1) * tw * 0.22;
+            c.beginPath(); c.moveTo(bx, ry); c.lineTo(bx, ry + 15); c.stroke();
+          }
+          // 箭窗暖光
+          const winG = c.createLinearGradient(0, -th + 24, 0, -th + 44);
+          winG.addColorStop(0, "#FFE8B8"); winG.addColorStop(1, "#E8A23E");
+          c.fillStyle = winG;
+          c.beginPath(); c.roundRect(tx - 4.5, -th + 24, 9, 19, 4.5); c.fill();
+          c.strokeStyle = "rgba(100,74,44,0.7)"; c.lineWidth = 1.4; c.stroke();
+          const glow = c.createRadialGradient(tx, -th + 33, 2, tx, -th + 33, 26);
+          glow.addColorStop(0, `rgba(248,205,120,${0.26 + Math.sin(this.time * 4.4 + seed + tx) * 0.06})`);
+          glow.addColorStop(1, "rgba(248,205,120,0)");
+          c.fillStyle = glow; c.beginPath(); c.arc(tx, -th + 33, 26, 0, TAU); c.fill();
+          // 雉堞
+          for (let i = 0; i < 3; i++) {
+            const bx = tx - tw / 2 + 2 + i * (tw / 3);
+            c.fillStyle = stoneHi;
+            c.beginPath(); c.roundRect(bx, -th - 11, tw / 3 - 5, 12, 2); c.fill();
+            c.strokeStyle = "rgba(100,84,62,0.5)"; c.lineWidth = 1.1; c.stroke();
+          }
+          c.fillStyle = stoneMid; c.fillRect(tx - tw / 2 - 2, -th - 2, tw + 4, 4.5);
+          // 錐形瓦頂
+          const roofG = c.createLinearGradient(tx, -th - 52, tx, -th - 8);
+          roofG.addColorStop(0, roofHi); roofG.addColorStop(1, roofLo);
+          c.fillStyle = roofG;
+          c.beginPath();
+          c.moveTo(tx - tw / 2 - 9, -th - 8);
+          c.quadraticCurveTo(tx - tw * 0.18, -th - 34, tx, -th - 54);
+          c.quadraticCurveTo(tx + tw * 0.18, -th - 34, tx + tw / 2 + 9, -th - 8);
+          c.quadraticCurveTo(tx, -th - 1, tx - tw / 2 - 9, -th - 8);
+          c.closePath(); c.fill();
+          c.strokeStyle = "rgba(52,64,82,0.6)"; c.lineWidth = 1.5; c.lineJoin = "round"; c.stroke();
+          // 瓦紋
+          c.strokeStyle = "rgba(237,242,248,0.28)"; c.lineWidth = 1.3;
+          for (const t of [0.32, 0.58, 0.82]) {
+            c.beginPath();
+            c.moveTo(tx - (tw / 2 + 9) * t, -th - 8 - (1 - t) * 30);
+            c.quadraticCurveTo(tx, -th - 4 - (1 - t) * 34, tx + (tw / 2 + 9) * t, -th - 8 - (1 - t) * 30);
+            c.stroke();
+          }
+          // 塔尖金珠
+          c.fillStyle = "#D9A441"; c.beginPath(); c.arc(tx, -th - 56, 3.6, 0, TAU); c.fill();
+          c.fillStyle = "rgba(255,255,255,0.85)"; c.beginPath(); c.arc(tx - 1.2, -th - 57.3, 1.2, 0, TAU); c.fill();
+        };
+        // 主樓（先畫，雙塔在前）
+        const keepG = c.createLinearGradient(-56, -118, 56, 12);
+        keepG.addColorStop(0, stoneHi); keepG.addColorStop(0.6, stoneMid); keepG.addColorStop(1, stoneLo);
+        c.fillStyle = keepG;
+        c.beginPath();
+        c.moveTo(-58, 12); c.lineTo(-52, -104); c.lineTo(52, -104); c.lineTo(58, 12);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(100,84,62,0.55)"; c.lineWidth = 1.6; c.stroke();
+        c.strokeStyle = "rgba(110,94,72,0.36)"; c.lineWidth = 1.4;
+        for (let row = 0; row < 7; row++) {
+          const ry = -90 + row * 15;
+          c.beginPath(); c.moveTo(-53 + row * 0.6, ry); c.lineTo(53 - row * 0.6, ry); c.stroke();
+          for (let i = 0; i < 4; i++) {
+            const bx = -38 + i * 25 + (row % 2) * 12;
+            c.beginPath(); c.moveTo(bx, ry); c.lineTo(bx, ry + 15); c.stroke();
+          }
+        }
+        // 主樓雉堞 + 大瓦簷
+        for (let i = 0; i < 6; i++) {
+          const bx = -50 + i * 17.5;
+          c.fillStyle = stoneHi;
+          c.beginPath(); c.roundRect(bx, -117, 12.5, 14, 2); c.fill();
+          c.strokeStyle = "rgba(100,84,62,0.5)"; c.lineWidth = 1.2; c.stroke();
+        }
+        c.fillStyle = stoneMid; c.fillRect(-54, -105, 108, 5);
+        const eaveG = c.createLinearGradient(0, -152, 0, -112);
+        eaveG.addColorStop(0, roofHi); eaveG.addColorStop(1, roofLo);
+        c.fillStyle = eaveG;
+        c.beginPath();
+        c.moveTo(-66, -112);
+        c.quadraticCurveTo(-34, -138, 0, -150);
+        c.quadraticCurveTo(34, -138, 66, -112);
+        c.quadraticCurveTo(34, -104, 0, -106);
+        c.quadraticCurveTo(-34, -104, -66, -112);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(52,64,82,0.6)"; c.lineWidth = 1.6; c.lineJoin = "round"; c.stroke();
+        c.strokeStyle = "rgba(237,242,248,0.26)"; c.lineWidth = 1.4;
+        for (const t of [0.4, 0.68, 0.9]) {
+          c.beginPath();
+          c.moveTo(-66 * t, -112 - (1 - t) * 26);
+          c.quadraticCurveTo(0, -104 - (1 - t) * 32, 66 * t, -112 - (1 - t) * 26);
+          c.stroke();
+        }
+        // 屋脊獸與主旗
+        c.fillStyle = "#D9A441";
+        c.beginPath(); c.ellipse(0, -151, 10, 4.6, 0, 0, TAU); c.fill();
+        c.strokeStyle = "#6E5640"; c.lineWidth = 3.4; c.lineCap = "round";
+        c.beginPath(); c.moveTo(0, -150); c.lineTo(0, -178); c.stroke();
+        const wave = Math.sin(this.time * 3.9 + seed) * 3;
+        const flagG = c.createLinearGradient(0, -178, 38, -156);
+        flagG.addColorStop(0, "#C65D4E"); flagG.addColorStop(1, "#A84A3C");
+        c.fillStyle = flagG;
+        c.beginPath();
+        c.moveTo(1.5, -177.5);
+        c.quadraticCurveTo(19, -176 + wave, 37, -170 + wave);
+        c.quadraticCurveTo(27, -164, 37, -158 - wave * 0.5);
+        c.quadraticCurveTo(19, -156 + wave * 0.4, 1.5, -157.5);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(90,50,40,0.45)"; c.lineWidth = 1.2; c.stroke();
+        c.fillStyle = "rgba(255,246,224,0.96)";
+        c.font = "900 15px \"Zen Maru Gothic\", sans-serif";
+        c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillText(this.map.flagChar, 17.5, -167 + wave * 0.55);
+        // 主樓窗（雙窗暖光）
+        for (const wx of [-26, 26]) {
+          const winG = c.createLinearGradient(0, -88, 0, -62);
+          winG.addColorStop(0, "#FFE8B8"); winG.addColorStop(1, "#E8A23E");
+          c.fillStyle = winG;
+          c.beginPath(); c.roundRect(wx - 6.5, -88, 13, 25, 6.5); c.fill();
+          c.strokeStyle = "rgba(100,74,44,0.7)"; c.lineWidth = 1.6; c.stroke();
+          c.strokeStyle = "rgba(100,74,44,0.55)"; c.lineWidth = 1.4;
+          c.beginPath(); c.moveTo(wx, -88); c.lineTo(wx, -63); c.moveTo(wx - 6.5, -75.5); c.lineTo(wx + 6.5, -75.5); c.stroke();
+        }
+        // 城門（拱門 + 木門 + 門釘 + 匾額）
+        const gateG = c.createLinearGradient(0, -52, 0, 12);
+        gateG.addColorStop(0, "#8A6544"); gateG.addColorStop(1, "#5C4230");
+        c.fillStyle = gateG;
+        c.beginPath();
+        c.moveTo(-19, 12); c.lineTo(-19, -30);
+        c.quadraticCurveTo(-19, -52, 0, -52);
+        c.quadraticCurveTo(19, -52, 19, -30);
+        c.lineTo(19, 12); c.closePath(); c.fill();
+        c.strokeStyle = "rgba(74,52,34,0.7)"; c.lineWidth = 2; c.stroke();
+        c.strokeStyle = "rgba(58,40,26,0.6)"; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(0, -51); c.lineTo(0, 12); c.stroke();
+        for (const gx2 of [-12.5, -6.2, 6.2, 12.5]) {
+          c.beginPath(); c.moveTo(gx2, -44 + Math.abs(gx2) * 0.5); c.lineTo(gx2, 12); c.stroke();
+        }
+        c.fillStyle = "#D9A441";
+        for (const gx2 of [-13, -6.5, 6.5, 13]) {
+          for (const gy2 of [-26, -12, 2]) {
+            c.beginPath(); c.arc(gx2, gy2, 1.9, 0, TAU); c.fill();
+          }
+        }
+        c.fillStyle = "#3A3230";
+        c.beginPath(); c.arc(-4.6, -8, 3.4, 0, TAU); c.fill();
+        c.beginPath(); c.arc(4.6, -8, 3.4, 0, TAU); c.fill();
+        // 門樓匾額
+        c.fillStyle = "#33413B";
+        c.beginPath(); c.roundRect(-17, -66, 34, 13, 3); c.fill();
+        c.strokeStyle = "#D9A441"; c.lineWidth = 1.6;
+        c.beginPath(); c.roundRect(-17, -66, 34, 13, 3); c.stroke();
+        c.fillStyle = "#F8E6B8";
+        c.font = "900 10.5px \"Zen Maru Gothic\", sans-serif";
+        c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillText("關", 0, -59.2);
+        // 雙塔（前景）
+        tower(-72, 46, 104);
+        tower(72, 46, 104);
+        // 牆根青苔與碎石
+        c.fillStyle = "rgba(126,148,112,0.45)";
+        for (let i = 0; i < 6; i++) {
+          c.beginPath();
+          c.ellipse(-84 + hash2(sd + i * 9, 5) * 168, 4 + hash2(i * 7, sd) * 9, 8, 3.6, hash2(i, sd + 3) * 2, 0, TAU);
+          c.fill();
+        }
+        c.fillStyle = "rgba(154,139,114,0.8)";
+        for (let i = 0; i < 5; i++) {
+          const rx = -88 + hash2(sd + i * 13, 9) * 176;
+          c.beginPath(); c.ellipse(rx, 12 + hash2(i * 11, sd) * 5, 5.5, 3, hash2(sd, i) * 2, 0, TAU); c.fill();
         }
         break;
       }
