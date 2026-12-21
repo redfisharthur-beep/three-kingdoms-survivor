@@ -124,7 +124,8 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
     let raf = 0;
     let lastDraw = 0;
     const W = 340, H = 132;
-    const fortress = (map.theme ?? "field") === "fortress";
+    const theme = map.theme ?? "field";
+    const fortress = theme === "fortress";
     const draw = (t: number) => {
       raf = requestAnimationFrame(draw);
       if (document.hidden || t - lastDraw < 33) return;
@@ -134,7 +135,9 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // 清爽天空 + 柔和太陽 + 兩朵雲
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      if (fortress) { sky.addColorStop(0, "#F4E7CE"); sky.addColorStop(1, "#FAF3E2"); }
+      if (fortress || theme === "road") { sky.addColorStop(0, "#F4E7CE"); sky.addColorStop(1, "#FAF3E2"); }
+      else if (theme === "river") { sky.addColorStop(0, "#D8ECEC"); sky.addColorStop(1, "#F6EEDC"); }
+      else if (theme === "autumn") { sky.addColorStop(0, "#F6E3C8"); sky.addColorStop(1, "#FAF0DC"); }
       else { sky.addColorStop(0, "#DCEBF2"); sky.addColorStop(1, "#F2F4E4"); }
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
       const sunX = fortress ? W * 0.82 : W * 0.15;
@@ -177,7 +180,7 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(ch, fx + 12 * scale, fy - 36.5 * scale + wave * 0.55);
       };
-      if (!fortress) {
+      if (theme === "field") {
         // 一頂營帳 + 兩棵樹 + 一面旗（物件減量）
         const tx = 74, ty = 114;
         ctx.fillStyle = "#FBF3E0";
@@ -186,7 +189,7 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
         ctx.beginPath(); ctx.moveTo(tx, ty - 34); ctx.lineTo(tx + 30, ty); ctx.lineTo(tx, ty); ctx.closePath(); ctx.fill();
         ctx.fillStyle = "#8A6544";
         ctx.beginPath(); ctx.moveTo(tx - 8, ty); ctx.lineTo(tx, ty - 15); ctx.lineTo(tx + 8, ty); ctx.closePath(); ctx.fill();
-        flag(tx, ty - 30, map.accent ?? "#D9A441", "黃", 0.72);
+        flag(tx, ty - 30, map.accent ?? "#D9A441", map.flagChar, 0.72);
         for (const [gx, gs] of [[150, 1], [288, 0.85]] as const) {
           const gy = 116;
           ctx.fillStyle = "#8A6B52"; ctx.fillRect(gx - 3.2 * gs, gy - 22 * gs, 6.4 * gs, 22 * gs);
@@ -196,8 +199,8 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
             ctx.beginPath(); ctx.arc(gx + bx * gs + sway, gy + by * gs, br * gs, 0, Math.PI * 2); ctx.fill();
           }
         }
-        flag(216, 116, map.accent ?? "#D9A441", "黃", 1.02);
-      } else {
+        flag(216, 116, map.accent ?? "#D9A441", map.flagChar, 1.02);
+      } else if (fortress) {
         // 簡潔城牆 + 城門 + 兩面旗
         const wallY = 114;
         ctx.fillStyle = "#C9B896";
@@ -212,8 +215,96 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
         ctx.moveTo(W / 2 - 20, wallY); ctx.lineTo(W / 2 - 20, 95);
         ctx.quadraticCurveTo(W / 2, 80, W / 2 + 20, 95);
         ctx.lineTo(W / 2 + 20, wallY); ctx.closePath(); ctx.fill();
-        flag(W / 2 - 66, 78, "#C65D4E", "董", 0.95);
+        flag(W / 2 - 66, 78, "#C65D4E", map.flagChar, 0.95);
         flag(W / 2 + 66, 78, "#C65D4E", "虎", 0.95);
+      } else if (theme === "river") {
+        // 江面 + 火船帆影 + 蘆葦（物件減量）
+        ctx.fillStyle = "rgba(127,184,196,0.55)";
+        ctx.beginPath();
+        ctx.moveTo(0, 104); ctx.quadraticCurveTo(W * 0.5, 96, W, 104);
+        ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 2; ctx.lineCap = "round";
+        for (let i = 0; i < 4; i++) {
+          const wx = 36 + i * 82 + Math.sin(t / 500 + i * 1.9) * 5;
+          ctx.beginPath(); ctx.moveTo(wx, 116 + (i % 2) * 7); ctx.quadraticCurveTo(wx + 13, 112 + (i % 2) * 7, wx + 27, 116 + (i % 2) * 7); ctx.stroke();
+        }
+        const bx = 128, by = 112;
+        ctx.fillStyle = "#8A6544";
+        ctx.beginPath();
+        ctx.moveTo(bx - 42, by - 4); ctx.quadraticCurveTo(bx - 32, by + 8, bx - 12, by + 9);
+        ctx.lineTo(bx + 28, by + 9); ctx.quadraticCurveTo(bx + 40, by + 6, bx + 44, by - 6);
+        ctx.quadraticCurveTo(bx, by + 1, bx - 42, by - 4); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "#6E5640"; ctx.lineWidth = 3.4;
+        ctx.beginPath(); ctx.moveTo(bx, by + 2); ctx.lineTo(bx, by - 52); ctx.stroke();
+        const wave = Math.sin(t / 300) * 2.4;
+        ctx.fillStyle = "#FFF8E8";
+        ctx.beginPath();
+        ctx.moveTo(bx + 2, by - 50);
+        ctx.quadraticCurveTo(bx + 26 + wave, by - 38, bx + 29 + wave, by - 13);
+        ctx.quadraticCurveTo(bx + 15, by - 17, bx + 2, by - 15);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(242,120,62,0.92)";
+        ctx.beginPath();
+        ctx.moveTo(bx + 31, by - 5); ctx.quadraticCurveTo(bx + 34.5, by - 17 - Math.sin(t / 90) * 2, bx + 38, by - 5);
+        ctx.quadraticCurveTo(bx + 34.5, by - 2, bx + 31, by - 5); ctx.fill();
+        flag(bx, by - 48, map.accent ?? "#E86A3C", map.flagChar, 0.72);
+        for (const gx of [238, 292]) {
+          ctx.strokeStyle = "#5E8A72"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+          for (let i = -2; i <= 2; i++) {
+            const sway = Math.sin(t / 420 + gx + i) * 2.2;
+            ctx.beginPath(); ctx.moveTo(gx + i * 5, 118);
+            ctx.quadraticCurveTo(gx + i * 6 + sway * 0.5, 98, gx + i * 7 + sway, 84 - (2 - Math.abs(i)) * 3);
+            ctx.stroke();
+            ctx.fillStyle = "#E8DCC0";
+            ctx.beginPath(); ctx.ellipse(gx + i * 7 + sway, 82 - (2 - Math.abs(i)) * 3, 2.4, 5.4, 0, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (theme === "road") {
+        // 塵土官道 + 路標 + 一棵樹（物件減量）
+        ctx.fillStyle = "rgba(220,201,160,0.85)";
+        ctx.beginPath();
+        ctx.moveTo(W * 0.38, 84); ctx.lineTo(W * 0.62, 84); ctx.lineTo(W * 0.86, H); ctx.lineTo(W * 0.14, H);
+        ctx.closePath(); ctx.fill();
+        const sx2 = 96, sy2 = 116;
+        ctx.strokeStyle = "#7A5A3E"; ctx.lineWidth = 4.6; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(sx2, sy2); ctx.lineTo(sx2, sy2 - 44); ctx.stroke();
+        ctx.fillStyle = "#B8845A";
+        ctx.beginPath(); ctx.roundRect(sx2 - 2, sy2 - 46, 40, 13, 3); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(sx2 - 38, sy2 - 29, 40, 13, 3); ctx.fill();
+        ctx.fillStyle = "#FFF6E0";
+        ctx.font = '900 10px "Zen Maru Gothic", sans-serif';
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("當陽", sx2 + 18, sy2 - 39);
+        ctx.fillText("長坂", sx2 - 18, sy2 - 22);
+        const gx = 262, gy = 116;
+        ctx.fillStyle = "#8A6B52"; ctx.fillRect(gx - 3.2, gy - 22, 6.4, 22);
+        const sway = Math.sin(t / 700 + gx) * 1.3;
+        for (const [ox, oy, r, col] of [[0, -40, 21, "#93A878"], [-14, -30, 14, "#A8B88C"], [14, -31, 15, "#9CAF82"]] as const) {
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.arc(gx + ox + sway, gy + oy, r, 0, Math.PI * 2); ctx.fill();
+        }
+        flag(196, 116, map.accent ?? "#5B7FA6", map.flagChar, 1.0);
+      } else {
+        // 秋楓兩棵 + 落葉 + 旗（物件減量）
+        for (const [gx, gs] of [[92, 1], [248, 0.85]] as const) {
+          const gy = 116;
+          ctx.fillStyle = "#7A5638"; ctx.fillRect(gx - 3.2 * gs, gy - 22 * gs, 6.4 * gs, 22 * gs);
+          const sway = Math.sin(t / 700 + gx) * 1.3;
+          for (const [ox, oy, r, col] of [[0, -42, 22, "#D97A3C"], [-15, -31, 15, "#E8A23E"], [15, -32, 16, "#C65D3E"]] as const) {
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.arc(gx + ox * gs + sway, gy + oy * gs, r * gs, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        for (let i = 0; i < 7; i++) {
+          const lx = 40 + ((i * 47 + t / 28) % 270);
+          const ly = 34 + ((i * 29 + t / 55) % 78);
+          ctx.save(); ctx.translate(lx, ly); ctx.rotate(t / 320 + i * 1.7);
+          ctx.fillStyle = ["#D97A3C", "#E8B84A", "#C65D3E"][i % 3]!;
+          ctx.beginPath();
+          ctx.moveTo(0, -4.6); ctx.quadraticCurveTo(3.9, -1, 0, 4.6); ctx.quadraticCurveTo(-3.9, -1, 0, -4.6);
+          ctx.fill(); ctx.restore();
+        }
+        flag(172, 116, map.accent ?? "#B85C3E", map.flagChar, 1.0);
       }
     };
     raf = requestAnimationFrame(draw);
@@ -235,6 +326,7 @@ export function App() {
   const [notice, setNotice] = useState("");
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const runsRef = useRef<RunRecord[]>([]);
 
   // 存檔載入（空間版走後端 DB，Cloudflare 靜態版走 localStorage，見 api.ts）
   useEffect(() => {
@@ -245,6 +337,7 @@ export function App() {
         if (cancelled) return;
         setProfile(save.profile);
         setRuns(save.runs);
+        runsRef.current = save.runs;
         audio.setMuted(save.profile.muted);
       })
       .catch(() => {
@@ -279,6 +372,7 @@ export function App() {
           await api.updateSave({ profile: next, run });
           const save = await api.getSave({});
           setRuns(save.runs);
+          runsRef.current = save.runs;
         })
         .catch(() => setNotice("⚠️ 存檔失敗，請檢查網路後再試一次"));
     },
@@ -336,6 +430,10 @@ export function App() {
       level_30: r.level >= 30,
       boss_slayer: r.victory,
       win_hulao: r.victory && r.mapId === "hulao",
+      win_chibi: r.victory && r.mapId === "chibi",
+      win_changban: r.victory && r.mapId === "changban",
+      win_wuzhang: r.victory && r.mapId === "wuzhang",
+      win_all_maps: r.victory && MAPS.every((m) => m.id === r.mapId || runsRef.current.some((x) => x.victory && x.mapId === m.id)),
       unlock_all: next.unlocked.length >= HEROES.length,
       runs_10: next.totalRuns >= 10,
     };
@@ -489,7 +587,7 @@ export function App() {
                   <div className="px-1 pb-1 pt-2.5">
                     <div className="text-2xl font-black">{m.icon} {m.name}</div>
                     <p className="mt-0.5">{m.desc}</p>
-                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 15 分鐘・7 分鐘華雄・14 分鐘最終 Boss</p>
+                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 15 分鐘・7 分鐘{m.midBossName}・14 分鐘最終 Boss・{m.difficulty}</p>
                   </div>
                 </button>
               ))}
@@ -506,7 +604,7 @@ export function App() {
                 <li>🕹️ 移動：WASD／方向鍵，手機拖曳虛擬搖桿；武器自動攻擊</li>
                 <li>💎 撿經驗寶石升級，三選一組出你的流派（最多 6 武器＋6 被動）</li>
                 <li>🌟 武器 Lv.5＋對應被動 → 升級時出現「進化」選項</li>
-                <li>👑 精英與華雄掉寶箱；14 分鐘最終 Boss，擊敗即通關</li>
+                <li>👑 精英與 7 分鐘中 Boss 掉寶箱；14 分鐘最終 Boss，擊敗即通關</li>
                 <li>🪙 金幣帶回局外，解鎖武將與永久強化</li>
               </ul>
             </div>
@@ -700,16 +798,21 @@ fire_ox(e, w) {
 
       <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
         <h3 className="text-xl font-black">🗺️ 新增關卡</h3>
-        <p className="mb-2 text-[var(--dim)]"><code>data.ts</code> 的 <code>MAPS</code> 加一筆（地面配色、最終 Boss）；怪潮節奏在 <code>content.ts</code> 的 <code>TIMELINE</code> 以「每分鐘生成率／血量倍率／事件」宣告式調整：</p>
-        <pre className={code}>{`{ id: "chibi", name: "赤壁之戰", icon: "🔥",
-  desc: "火燒連環船…", boss: "caocao_boss",
-  bossName: "丞相・曹操",
-  ground: "#A8B8B2", ground2: "#99AAA2", decor: "#6E8A80",
-  theme: "fortress", accent: "#F28C4B",
-  path: "#E7DCC0" }
-  // theme 裝飾組：field 原野 / fortress 要塞
-// TIMELINE 每分鐘一筆：
+        <p className="mb-2 text-[var(--dim)]"><code>data.ts</code> 的 <code>MAPS</code> 加一筆（地面配色、中／最終 Boss、難度倍率）；專屬怪潮與敵人組成在 <code>content.ts</code> 的 <code>MAP_TIMELINES</code>／<code>MAP_ENEMY_WEIGHTS</code> 宣告：</p>
+        <pre className={code}>{`{ id: "guandu", name: "官渡之戰", icon: "🌾",
+  desc: "烏巢糧倉…", boss: "yuanshao",
+  bossName: "大將軍・袁紹",
+  ground: "#EAF0DE", ground2: "#DFE9CF", decor: "#8FA98C",
+  theme: "field", accent: "#D9A441", path: "#E7DCC0",
+  midBoss: "yanliang", midBossName: "顏良",
+  midBossQuote: "「河北顏良在此！」",
+  spawnMul: 1.2, hpMul: 1.5,
+  difficulty: "★★★☆☆ 挑戰", flagChar: "袁" }
+  // theme 裝飾組：field 原野 / fortress 要塞 /
+  // river 江岸 / road 官道 / autumn 秋原
+// content.ts MAP_TIMELINES[mapId] 專屬怪潮（每分鐘一筆）：
 // { spawnPerSec: 3.2, hpMul: 4.5, event: "elite" }
+// MAP_ENEMY_WEIGHTS[mapId] 敵人組成權重倍率
 // event: ring 包圍 / swarm 怪潮 / elite 精英 /
 //        midboss 中 Boss / boss 最終 Boss`}</pre>
       </section>

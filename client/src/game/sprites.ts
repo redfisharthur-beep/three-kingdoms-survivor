@@ -285,6 +285,50 @@ function drawMotif(c: Ctx, motif: string, x: number, y: number, color: string, s
       c.strokeStyle = "rgba(90,60,20,0.75)"; c.lineWidth = 1.2;
       c.beginPath(); c.moveTo(-1.7, -3.2); c.lineTo(1.7, -3.2); c.moveTo(0, -4.4); c.lineTo(0, 3.8); c.stroke();
       break;
+    case "flame":
+      c.beginPath();
+      c.moveTo(0, -6.2);
+      c.quadraticCurveTo(4.8, -1.5, 3.6, 2.8);
+      c.quadraticCurveTo(2.6, 6.0, 0, 6.2);
+      c.quadraticCurveTo(-2.6, 6.0, -3.6, 2.8);
+      c.quadraticCurveTo(-4.8, -1.5, 0, -6.2);
+      c.fill();
+      circle(c, 0, 2.6, 1.7, "rgba(255,243,214,0.9)");
+      break;
+    case "eye":
+      c.lineWidth = 1.8;
+      c.beginPath();
+      c.moveTo(-6.2, 0); c.quadraticCurveTo(0, -5.4, 6.2, 0);
+      c.quadraticCurveTo(0, 5.4, -6.2, 0);
+      c.stroke();
+      circle(c, 0, 0, 2.3, color);
+      circle(c, -0.7, -0.8, 0.7, "rgba(255,255,255,0.92)");
+      break;
+    case "lion":
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU;
+        line(c, Math.cos(a) * 3.4, Math.sin(a) * 3.4, Math.cos(a) * 6.0, Math.sin(a) * 6.0, color, 1.7);
+      }
+      circle(c, 0, 0, 3.3, color);
+      circle(c, -1.1, -0.7, 0.65, "rgba(255,255,255,0.92)");
+      circle(c, 1.1, -0.7, 0.65, "rgba(255,255,255,0.92)");
+      break;
+    case "target":
+      c.lineWidth = 1.7;
+      c.beginPath(); c.arc(0, 0, 5.4, 0, TAU); c.stroke();
+      c.beginPath(); c.arc(0, 0, 3.1, 0, TAU); c.stroke();
+      circle(c, 0, 0, 1.35, color);
+      line(c, 3.4, -3.4, 6.4, -6.4, color, 1.5);
+      poly(c, [[6.4, -6.4], [3.9, -6.1], [6.1, -3.9]], color);
+      break;
+    case "sun":
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + 0.4;
+        line(c, Math.cos(a) * 3.9, Math.sin(a) * 3.9, Math.cos(a) * 6.2, Math.sin(a) * 6.2, color, 1.7);
+      }
+      circle(c, 0, 0, 3.2, color);
+      circle(c, -1, -1.1, 1.0, "rgba(255,255,255,0.75)");
+      break;
     default:
       sparkle(c, 0, 0, 5.2, color);
   }
@@ -600,6 +644,76 @@ function drawHalberdWeapon(c: Ctx, x: number, y: number, phase: number, attack: 
   c.restore();
 }
 
+function drawQinWeapon(c: Ctx, x: number, y: number, phase: number, attack: number, flash: boolean) {
+  const sw = weaponSwing(attack);
+  c.save(); c.translate(x - 4, y + 2); c.rotate(-0.32 - sw * 0.5 + Math.sin(phase) * 0.05);
+  if (sw > 0.08) {
+    c.strokeStyle = `rgba(242,140,75,${0.55 * sw})`; c.lineWidth = 5; c.lineCap = "round";
+    c.beginPath(); c.arc(6, -4, 30, -1.6, -0.2); c.stroke();
+    c.strokeStyle = `rgba(255,220,170,${0.6 * sw})`; c.lineWidth = 2.2;
+    c.beginPath(); c.arc(6, -4, 35, -1.45, -0.35); c.stroke();
+  }
+  // 琴身（焦尾：尾端焦黑）
+  const body = vgrad(c, -9, 9, flash ? "#FFF" : "#8A5A3E", flash ? "#FFF" : "#5C3A26");
+  c.fillStyle = body;
+  c.beginPath();
+  c.moveTo(-19, -4.5); c.quadraticCurveTo(-4, -9.5, 12, -7.5);
+  c.quadraticCurveTo(21, -6, 20, 0); c.quadraticCurveTo(21, 6.5, 10, 8);
+  c.quadraticCurveTo(-6, 9.5, -19, 4.5); c.quadraticCurveTo(-22, 0, -19, -4.5);
+  c.closePath(); c.fill();
+  c.strokeStyle = OUTLINE; c.lineWidth = 1.15; c.stroke();
+  c.fillStyle = flash ? "#FFF" : "#33261E";
+  c.beginPath(); c.ellipse(17.5, 0, 4.4, 6.4, 0, 0, TAU); c.fill(); // 焦尾
+  // 琴絃與徽位
+  for (let i = 0; i < 4; i++) {
+    line(c, -17, -3.6 + i * 2.4, 18.5, -3.2 + i * 2.2, flash ? "#FFF" : "rgba(248,227,200,0.9)", 0.95);
+  }
+  for (let i = 0; i < 5; i++) circle(c, -12 + i * 6.5, 5.6, 1.05, flash ? "#FFF" : "#F2E3C8");
+  circle(c, -14.5, 0, 2.2, flash ? "#FFF" : "#3E2A1E", true); // 岳山
+  // 火焰音符
+  if (!flash) drawMotif(c, "flame", 2, -13 - sw * 4, "#F28C4B", 0.72);
+  c.restore();
+}
+function drawBowWeapon(c: Ctx, x: number, y: number, phase: number, attack: number, flash: boolean, accent = "#E8C84A") {
+  const sw = weaponSwing(attack);
+  c.save(); c.translate(x + 3, y - 2); c.rotate(-0.12 - sw * 0.3 + Math.sin(phase) * 0.03);
+  if (sw > 0.08) {
+    c.strokeStyle = `rgba(248,217,140,${0.55 * sw})`; c.lineWidth = 3.4; c.lineCap = "round";
+    c.beginPath(); c.moveTo(14, 0); c.lineTo(30 + sw * 10, 0); c.stroke();
+  }
+  c.strokeStyle = flash ? "#FFF" : "#7A5A3E"; c.lineWidth = 3.6; c.lineCap = "round";
+  c.beginPath(); c.arc(-8, 0, 20, -Math.PI / 2.3, Math.PI / 2.3); c.stroke();
+  c.strokeStyle = flash ? "#FFF" : accent; c.lineWidth = 1.5;
+  c.beginPath(); c.arc(-8, 0, 21.5, -Math.PI / 2.45, Math.PI / 2.45); c.stroke();
+  const topY = Math.sin(-Math.PI / 2.3) * 20, botY = Math.sin(Math.PI / 2.3) * 20;
+  const edgeX = -8 + Math.cos(Math.PI / 2.3) * 20;
+  c.strokeStyle = flash ? "#FFF" : "rgba(250,246,230,0.95)"; c.lineWidth = 1.25;
+  c.beginPath(); c.moveTo(edgeX, topY); c.lineTo(-8 - sw * 5, 0); c.lineTo(edgeX, botY); c.stroke();
+  line(c, -10 - sw * 5, 0, 17, 0, flash ? "#FFF" : "#A88A62", 2.4);
+  poly(c, [[23, 0], [14.5, -3.8], [14.5, 3.8]], flash ? "#FFF" : "#E8EDF2", true);
+  poly(c, [[-10 - sw * 5, 0], [-17 - sw * 5, -4.6], [-15 - sw * 5, 0], [-17 - sw * 5, 4.6]], flash ? "#FFF" : "#C65D4E");
+  c.restore();
+}
+function drawRingsWeapon(c: Ctx, x: number, y: number, phase: number, attack: number, flash: boolean) {
+  const sw = weaponSwing(attack);
+  for (const [ox, oy, col] of [[2, -3, "#F2C84B"], [10, 5, "#E8E2D4"]] as const) {
+    const bob = Math.sin(phase * 2.2 + ox) * 1.6;
+    c.save(); c.translate(x + ox + sw * 4, y + oy + bob); c.rotate(phase * 1.6 + ox);
+    if (sw > 0.08) {
+      c.strokeStyle = `rgba(248,184,106,${0.5 * sw})`; c.lineWidth = 4.5; c.lineCap = "round";
+      c.beginPath(); c.arc(0, 0, 13.5, -1.2, 0.7); c.stroke();
+    }
+    c.strokeStyle = flash ? "#FFF" : col; c.lineWidth = 3.6;
+    c.beginPath(); c.arc(0, 0, 8.6, 0, TAU); c.stroke();
+    c.strokeStyle = flash ? "#FFF" : "rgba(122,90,58,0.75)"; c.lineWidth = 1.2;
+    c.beginPath(); c.arc(0, 0, 10.5, 0, TAU); c.stroke();
+    c.beginPath(); c.arc(0, 0, 6.8, 0, TAU); c.stroke();
+    circle(c, 8.6, 0, 1.9, flash ? "#FFF" : "#C65D4E", true);
+    circle(c, -8.6, 0, 1.5, flash ? "#FFF" : "#F8B86A", true);
+    c.restore();
+  }
+}
+
 function drawHeroHead(c: Ctx, hero: HeroDef, pal: Palette, phase: number, flash: boolean) {
   const hy = -16.5; // 頭心
   // 後髮（貂蟬長髮、諸葛亮垂髮先畫）
@@ -618,8 +732,8 @@ function drawHeroHead(c: Ctx, hero: HeroDef, pal: Palette, phase: number, flash:
   // 頭（漸層膚色 + 描邊）
   circle(c, 0, hy, 11.8, vgrad(c, hy - 12, hy + 12, shade(pal.skin, 0.10), shade(pal.skin, -0.10)), true);
   ellipse(c, -4.2, hy - 6.5, 5.2, 3.4, "rgba(255,255,255,0.30)", -0.5);
-  const mood: Mood = hero.style === "dancer" ? "cute" : hero.style === "snake" ? "angry" : hero.style === "halberd" ? "fierce" : hero.style === "fan" ? "sly" : "calm";
-  drawFace(c, 0, hy + 1.2, mood, pal.skin, hero.style === "dancer" ? "rgba(244,150,175,0.72)" : "rgba(242,160,150,0.48)");
+  const mood: Mood = hero.style === "dancer" || hero.style === "rings" ? "cute" : hero.style === "snake" ? "angry" : hero.style === "halberd" || hero.style === "eyepatch" || hero.style === "lancer" ? "fierce" : hero.style === "fan" || hero.style === "qin" ? "sly" : "calm";
+  drawFace(c, 0, hy + 1.2, mood, pal.skin, hero.style === "dancer" || hero.style === "rings" ? "rgba(244,150,175,0.72)" : "rgba(242,160,150,0.48)");
 
   switch (hero.style) {
     case "spear": { // 趙雲：銀盔、盔翼、紅纓、護頰
@@ -782,6 +896,125 @@ function drawHeroHead(c: Ctx, hero: HeroDef, pal: Palette, phase: number, flash:
       circle(c, -0.85, hy - 8.0, 0.85, "rgba(255,255,255,0.9)");
       break;
     }
+    case "qin": { // 周瑜：束髮金冠、紅絲帶、鬢髮
+      const hairG = vgrad(c, hy - 16, hy - 3, shade(pal.hair, 0.24), shade(pal.hair, -0.06));
+      c.fillStyle = hairG;
+      c.beginPath(); c.arc(0, hy - 3.8, 12.2, Math.PI * 1.03, Math.PI * 1.97);
+      c.quadraticCurveTo(0, hy - 11, -12.2, hy - 3.8); c.closePath(); c.fill();
+      for (const dir of [-1, 1]) {
+        curve(c, dir * 10.8, hy - 5, dir * 12.2, hy + 2, dir * 10.6, hy + 8.5, pal.hair, 2.5);
+        curve(c, dir * 11.6, hy - 7.5, dir * 16, hy - 1 + Math.sin(phase * 1.7 + dir) * 1.6, dir * 14.2, hy + 6, flash ? "#FFF" : "#C65D4E", 2.6);
+      }
+      rr(c, -12.4, hy - 9.2, 24.8, 4.4, 2.2, vgrad(c, hy - 9.2, hy - 4.8, flash ? "#FFF" : "#8C3A2E", flash ? "#FFF" : "#5E2820"), true);
+      line(c, -11.5, hy - 7.1, 11.5, hy - 7.1, flash ? "#FFF" : "#F2C84B", 1.35);
+      circle(c, 0, hy - 14.2, 4.4, hairG, true);
+      rr(c, -5.2, hy - 16.2, 10.4, 4.2, 2.1, vgrad(c, hy - 16.2, hy - 12, flash ? "#FFF" : "#F2C84B", flash ? "#FFF" : "#B8842E"), true);
+      drawMotif(c, "flame", 0, hy - 7.1, flash ? "#FFF" : "#F8D98C", 0.62);
+      break;
+    }
+    case "eyepatch": { // 夏侯惇：深藍兜鍪、左眼眼罩、短髯（右眼仍為三角眼）
+      const steel = vgrad(c, hy - 15, hy - 2, flash ? "#FFF" : "#8FA8BC", flash ? "#FFF" : "#4E5E74");
+      for (const dir of [-1, 1]) rr(c, dir > 0 ? 8.6 : -12.4, hy - 3.5, 3.8, 8.5, 1.8, steel, true);
+      c.fillStyle = steel;
+      c.beginPath(); c.arc(0, hy - 3.2, 12.3, Math.PI * 1.02, Math.PI * 1.98);
+      c.quadraticCurveTo(0, hy - 9.5, -12.3, hy - 3.2); c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.15; c.stroke();
+      rr(c, -12.6, hy - 6.4, 25.2, 3.6, 1.8, vgrad(c, hy - 6.4, hy - 2.8, flash ? "#FFF" : "#5E6E8C", flash ? "#FFF" : "#33465E"), true);
+      const sway = Math.sin(phase * 1.7) * 1.8;
+      for (let i = -2; i <= 2; i++) curve(c, 0, hy - 15.2, i * 2 + sway * 0.5, hy - 20, i * 2.8 + sway, hy - 16.5 - Math.abs(i) * 0.7, flash ? "#FFF" : "#33465E", 2.1);
+      circle(c, 0, hy - 15.4, 2.9, flash ? "#FFF" : "#D9A441", true);
+      drawMotif(c, "eye", 0, hy - 10.6, flash ? "#FFF" : "#33465E", 0.7);
+      // 眼罩（覆左眼）+ 斜帶
+      line(c, -11.5, hy - 6.5, 10.5, hy + 3.5, flash ? "#FFF" : "#2E2622", 2.0);
+      ellipse(c, -4.9, hy + 0.7, 4.6, 3.9, vgrad(c, hy - 3, hy + 4.5, flash ? "#FFF" : "#4A4038", flash ? "#FFF" : "#26221F"), -0.25);
+      c.strokeStyle = flash ? "#FFF" : "#D9A441"; c.lineWidth = 1.15;
+      c.beginPath(); c.ellipse(-4.9, hy + 0.7, 4.6, 3.9, -0.25, 0, TAU); c.stroke();
+      // 短髯
+      const beardG = vgrad(c, hy + 4, hy + 16, shade(pal.hair, 0.18), shade(pal.hair, -0.06));
+      c.fillStyle = beardG;
+      c.beginPath();
+      c.moveTo(-9.4, hy + 2.5);
+      c.quadraticCurveTo(-9.8, hy + 11.5, -4, hy + 15.5);
+      c.quadraticCurveTo(0, hy + 17, 4, hy + 15.5);
+      c.quadraticCurveTo(9.8, hy + 11.5, 9.4, hy + 2.5);
+      c.quadraticCurveTo(5, hy + 6.6, 0, hy + 6.2);
+      c.quadraticCurveTo(-5, hy + 6.6, -9.4, hy + 2.5);
+      c.closePath(); c.fill();
+      ellipse(c, 0, hy + 6.5, 4.2, 1.85, shade(pal.hair, -0.03));
+      break;
+    }
+    case "lancer": { // 馬超：銀盔白纓、獅紋、錦袍領
+      const steel = vgrad(c, hy - 15, hy - 2, flash ? "#FFF" : "#F4F7F8", flash ? "#FFF" : "#A8B8C4");
+      for (const dir of [-1, 1]) {
+        c.fillStyle = steel;
+        c.beginPath();
+        c.moveTo(dir * 9.5, hy - 7);
+        c.quadraticCurveTo(dir * 17.5, hy - 13, dir * 18.5, hy - 5.5);
+        c.quadraticCurveTo(dir * 13.5, hy - 4.2, dir * 10.5, hy - 2.2);
+        c.closePath(); c.fill();
+        c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+        rr(c, dir > 0 ? 8.6 : -12.4, hy - 3.5, 3.8, 8.5, 1.8, steel, true);
+      }
+      c.fillStyle = steel;
+      c.beginPath(); c.arc(0, hy - 3.2, 12.3, Math.PI * 1.02, Math.PI * 1.98);
+      c.quadraticCurveTo(0, hy - 9.5, -12.3, hy - 3.2); c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.15; c.stroke();
+      rr(c, -12.6, hy - 6.4, 25.2, 3.6, 1.8, vgrad(c, hy - 6.4, hy - 2.8, flash ? "#FFF" : "#E8EDF2", flash ? "#FFF" : "#9FB0BE"), true);
+      drawMotif(c, "lion", 0, hy - 10.6, flash ? "#FFF" : "#A84A3C", 0.72);
+      const sway = Math.sin(phase * 1.8) * 2.6;
+      for (let i = -3; i <= 3; i++) {
+        curve(c, 0, hy - 15.2, i * 2.3 + sway * 0.5, hy - 23, i * 3.4 + sway, hy - 17.5 - Math.abs(i) * 0.8, flash ? "#FFF" : "#FFFDF4", 2.5);
+      }
+      circle(c, 0, hy - 15.4, 3.0, flash ? "#FFF" : "#D9A441", true);
+      break;
+    }
+    case "archer": { // 黃忠：老將白髯、銅盔、靶心徽
+      const beardG = vgrad(c, hy + 3, hy + 25, flash ? "#FFF" : "#F4EFE2", flash ? "#FFF" : "#CFC4AC");
+      c.fillStyle = beardG;
+      c.beginPath();
+      c.moveTo(-8.4, hy + 2.5);
+      c.quadraticCurveTo(-8.6, hy + 15, -3.4, hy + 23 + Math.sin(phase * 1.3) * 1.0);
+      c.quadraticCurveTo(0, hy + 25.5, 3.4, hy + 23 + Math.cos(phase * 1.3) * 1.0);
+      c.quadraticCurveTo(8.6, hy + 15, 8.4, hy + 2.5);
+      c.quadraticCurveTo(4.4, hy + 6.6, 0, hy + 6.0);
+      c.quadraticCurveTo(-4.4, hy + 6.6, -8.4, hy + 2.5);
+      c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+      for (let i = -2; i <= 2; i++) curve(c, i * 3.0, hy + 7.5, i * 3.3, hy + 14.5, i * 2.1, hy + 22 - Math.abs(i) * 1.5, alpha("#A89A7E", 0.6), 1.2);
+      ellipse(c, 0, hy + 6.2, 3.8, 1.7, flash ? "#FFF" : "#E8E2D4");
+      const steel = vgrad(c, hy - 15, hy - 2, flash ? "#FFF" : "#E4D8B8", flash ? "#FFF" : "#9A8460");
+      for (const dir of [-1, 1]) rr(c, dir > 0 ? 8.6 : -12.4, hy - 3.5, 3.8, 8, 1.8, steel, true);
+      c.fillStyle = steel;
+      c.beginPath(); c.arc(0, hy - 3.2, 12.3, Math.PI * 1.02, Math.PI * 1.98);
+      c.quadraticCurveTo(0, hy - 9.5, -12.3, hy - 3.2); c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.15; c.stroke();
+      rr(c, -12.6, hy - 6.4, 25.2, 3.6, 1.8, vgrad(c, hy - 6.4, hy - 2.8, flash ? "#FFF" : "#C9B184", flash ? "#FFF" : "#8A7350"), true);
+      drawMotif(c, "target", 0, hy - 10.6, flash ? "#FFF" : "#8C3A2E", 0.7);
+      const sway = Math.sin(phase * 1.6) * 1.6;
+      for (let i = -2; i <= 2; i++) curve(c, 0, hy - 15.2, i * 1.9 + sway * 0.5, hy - 19.5, i * 2.6 + sway, hy - 16.2 - Math.abs(i) * 0.6, flash ? "#FFF" : "#F2E6C8", 2.0);
+      circle(c, 0, hy - 15.4, 2.8, flash ? "#FFF" : "#D9A441", true);
+      break;
+    }
+    case "rings": { // 孫尚香：高馬尾、紅頭巾、太陽徽、耳墜
+      const hairG = vgrad(c, hy - 16, hy - 2, shade(pal.hair, 0.20), shade(pal.hair, -0.08));
+      const sway = Math.sin(phase * 1.9) * 2.4;
+      curve(c, 3.5, hy - 14.5, 13, hy - 10 + sway * 0.5, 15.5 + sway, hy + 6, pal.hair, 5.2);
+      curve(c, 3.5, hy - 14.5, 11.5, hy - 9 + sway * 0.5, 13.8 + sway, hy + 5, alpha(shade(pal.hair, 0.45), 0.65), 1.8);
+      c.fillStyle = hairG;
+      c.beginPath(); c.arc(0, hy - 3.6, 12.1, Math.PI * 1.04, Math.PI * 1.96);
+      c.quadraticCurveTo(0, hy - 10.8, -12.1, hy - 3.6); c.closePath(); c.fill();
+      curve(c, -10.5, hy - 6.2, -4, hy - 10.6, 0, hy - 7.4, alpha(shade(pal.hair, 0.45), 0.65), 1.5);
+      curve(c, 10.5, hy - 6.2, 4, hy - 10.6, 0, hy - 7.4, alpha(shade(pal.hair, 0.45), 0.65), 1.5);
+      rr(c, -12.4, hy - 9.6, 24.8, 4.6, 2.3, vgrad(c, hy - 9.6, hy - 5, flash ? "#FFF" : "#D97A5C", flash ? "#FFF" : "#A84A3C"), true);
+      drawMotif(c, "sun", 0, hy - 7.3, flash ? "#FFF" : "#FFF3D6", 0.6);
+      circle(c, 3.5, hy - 14.8, 3.1, hairG, true);
+      circle(c, 3.5, hy - 14.8, 1.7, flash ? "#FFF" : "#F2C84B", true);
+      for (const dir of [-1, 1]) {
+        line(c, dir * 11.4, hy + 2.6, dir * 11.8, hy + 6.2, flash ? "#FFF" : "#D9A441", 1.15);
+        circle(c, dir * 11.9, hy + 7.4, 1.7, flash ? "#FFF" : "#F8B86A", true);
+      }
+      break;
+    }
   }
 }
 
@@ -828,10 +1061,10 @@ export function drawHero(
   c.translate(x + (hurt > 0 ? Math.sin(time * 72) * 2.1 * hurt * s : 0), y - bob * s);
   c.scale((facing < 0 ? -1 : 1) * s, s * (1 - hurt * 0.07));
   c.rotate(weaponSwing(attack) * 0.07 - hurt * 0.05);
-  const armor = hero.style === "spear" || hero.style === "dao" || hero.style === "halberd";
+  const armor = hero.style === "spear" || hero.style === "dao" || hero.style === "halberd" || hero.style === "eyepatch" || hero.style === "lancer" || hero.style === "archer" || hero.style === "rings";
   const dress = hero.style === "dancer";
   // 披風 / 絲帶（身後）
-  if (hero.style !== "dancer") drawCape(c, pal.cape, walkPhase, bulk, hero.style === "halberd" ? 34 : 30);
+  if (hero.style !== "dancer") drawCape(c, pal.cape, walkPhase, bulk, hero.style === "halberd" ? 34 : hero.style === "rings" ? 24 : 30);
   if (dress) {
     for (const dir of [-1, 1]) {
       const wave = Math.sin(walkPhase * 1.45 + dir * 1.7) * 4.2;
@@ -841,7 +1074,7 @@ export function drawHero(
   }
   drawBoots(c, walkPhase, bulk, armor ? "#4A4038" : pal.accent, pal.trim, dress);
   // 後手（武器在前手，後手先畫）
-  drawArm(c, pal, -1, walkPhase, 0, { armor, wideSleeve: dress || hero.style === "fan" });
+  drawArm(c, pal, -1, walkPhase, 0, { armor, wideSleeve: dress || hero.style === "fan" || hero.style === "qin" });
   drawTorso(c, pal, bulk, walkPhase, {
     armor,
     dress,
@@ -854,7 +1087,7 @@ export function drawHero(
     circle(c, 6.4, 17.4, 2.5, flash ? "#FFF" : "#BFE3D8", true);
     drawMotif(c, "crane", 6.4, 17.4, flash ? "#FFF" : "#5B8C6E", 0.42);
   }
-  const hand = drawArm(c, pal, 1, walkPhase, attack, { armor, wideSleeve: dress || hero.style === "fan", reach: dress ? 1.5 : 0 });
+  const hand = drawArm(c, pal, 1, walkPhase, attack, { armor, wideSleeve: dress || hero.style === "fan" || hero.style === "qin", reach: dress ? 1.5 : 0 });
   // 武器（握在前手）
   switch (hero.style) {
     case "spear": drawSpearWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash); break;
@@ -862,6 +1095,11 @@ export function drawHero(
     case "snake": drawSpearWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash, true); break;
     case "fan": drawFanWeapon(c, hand.hx + 2, hand.hy - 1, walkPhase, attack, flash); break;
     case "halberd": drawHalberdWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash); break;
+    case "qin": drawQinWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
+    case "eyepatch": drawDaoWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash, true); break;
+    case "lancer": drawSpearWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash); break;
+    case "archer": drawBowWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
+    case "rings": drawRingsWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
     case "dancer": {
       // 舞袖絲帶 + 花枝
       const wave = Math.sin(walkPhase * 1.7) * 3.6;
@@ -1434,6 +1672,94 @@ function drawBossHead(c: Ctx, def: BossDef, pal: Palette, phase: number, flash: 
       curve(c, dir * 12.4, hy - 6.5, dir * 16.4, hy + 1 + Math.sin(phase * 1.6 + dir) * 1.5, dir * 14.8, hy + 9.5, flash ? "#FFF" : "#C65D4E", 3.0);
       circle(c, dir * 12.2, hy + 5.6, 2.0, flash ? "#FFF" : "#F2C84B", true);
     }
+  } else if (motif === "admiral") { // 蔡瑁：水師將帽 + 短髯 + 波浪紋
+    const hat = vgrad(c, hy - 18, hy - 5, flash ? "#FFF" : "#5E8A94", flash ? "#FFF" : "#2E4A52");
+    c.fillStyle = hat;
+    c.beginPath();
+    c.moveTo(-12.8, hy - 5.8);
+    c.quadraticCurveTo(-13.4, hy - 16, -6, hy - 17.4);
+    c.lineTo(6, hy - 17.4);
+    c.quadraticCurveTo(13.4, hy - 16, 12.8, hy - 5.8);
+    c.quadraticCurveTo(0, hy - 9.4, -12.8, hy - 5.8);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.stroke();
+    rr(c, -13.2, hy - 9.2, 26.4, 4.6, 2.3, vgrad(c, hy - 9.2, hy - 4.6, flash ? "#FFF" : "#7FA8B2", flash ? "#FFF" : "#3E5E66"), true);
+    for (let i = -2; i <= 2; i++) {
+      c.strokeStyle = flash ? "#FFF" : "rgba(191,227,216,0.9)"; c.lineWidth = 1.5; c.lineCap = "round";
+      c.beginPath(); c.arc(i * 5.2, hy - 12.6, 2.7, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
+    }
+    circle(c, 0, hy - 7, 2.7, flash ? "#FFF" : "#F2A65A", true);
+    for (const dir of [-1, 1]) curve(c, dir * 12.6, hy - 6, dir * 16.4, hy + 1 + Math.sin(phase * 1.7 + dir) * 1.5, dir * 14.8, hy + 9.5, flash ? "#FFF" : "#7FD8C9", 3.0);
+    const beardG = vgrad(c, hy + 4, hy + 17, shade(pal.hair, 0.18), shade(pal.hair, -0.06));
+    c.fillStyle = beardG;
+    c.beginPath();
+    c.moveTo(-9.6, hy + 2.5);
+    c.quadraticCurveTo(-10, hy + 12.5, -4, hy + 16.5);
+    c.quadraticCurveTo(0, hy + 18, 4, hy + 16.5);
+    c.quadraticCurveTo(10, hy + 12.5, 9.6, hy + 2.5);
+    c.quadraticCurveTo(5, hy + 6.8, 0, hy + 6.4);
+    c.quadraticCurveTo(-5, hy + 6.8, -9.6, hy + 2.5);
+    c.closePath(); c.fill();
+    ellipse(c, 0, hy + 6.7, 4.4, 1.95, shade(pal.hair, -0.03));
+  } else if (motif === "strategist") { // 司馬懿：深色綸巾 + 山羊鬍 + 鷹視
+    for (const dir of [-1, 1]) {
+      curve(c, dir * 11.4, hy - 5, dir * 14.6, hy + 5 + Math.sin(phase * 1.4 + dir) * 1.4, dir * 12.6, hy + 13, flash ? "#FFF" : "#332E3E", 3.4);
+      curve(c, dir * 11.4, hy - 5, dir * 13.6, hy + 4, dir * 12, hy + 11.5, alpha("#B8A2E8", 0.8), 1.3);
+    }
+    const cloth = vgrad(c, hy - 19, hy - 5, flash ? "#FFF" : "#5A5266", flash ? "#FFF" : "#2E2A38");
+    c.fillStyle = cloth;
+    c.beginPath();
+    c.moveTo(-12.4, hy - 5.8);
+    c.quadraticCurveTo(-13, hy - 16.5, -5.8, hy - 17.8);
+    c.lineTo(5.8, hy - 17.8);
+    c.quadraticCurveTo(13, hy - 16.5, 12.4, hy - 5.8);
+    c.quadraticCurveTo(0, hy - 9.8, -12.4, hy - 5.8);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.stroke();
+    rr(c, -5.6, hy - 21.6, 11.2, 5.6, 2.6, cloth, true);
+    rr(c, -12.8, hy - 8.8, 25.6, 4.2, 2.1, vgrad(c, hy - 8.8, hy - 4.6, flash ? "#FFF" : "#7A6E94", flash ? "#FFF" : "#463E5C"), true);
+    drawMotif(c, "eye", 0, hy - 13.4, flash ? "#FFF" : "#D8C8F2", 0.8);
+    const beardG = vgrad(c, hy + 5, hy + 20, shade(pal.hair, 0.30), shade(pal.hair, 0.02));
+    c.fillStyle = beardG;
+    c.beginPath();
+    c.moveTo(-5.2, hy + 5.5);
+    c.quadraticCurveTo(-4, hy + 15, 0, hy + 20);
+    c.quadraticCurveTo(4, hy + 15, 5.2, hy + 5.5);
+    c.quadraticCurveTo(0, hy + 8.6, -5.2, hy + 5.5);
+    c.closePath(); c.fill();
+    ellipse(c, 0, hy + 6.4, 4.0, 1.8, shade(pal.hair, 0.05));
+  } else if (motif === "cavalier") { // 曹純/夏侯恩：騎兵兜鍪 + 金纓 + 短髯
+    const steel = vgrad(c, hy - 16, hy - 2, flash ? "#FFF" : "#D8D2E4", flash ? "#FFF" : "#7A6E94");
+    for (const dir of [-1, 1]) {
+      c.fillStyle = steel;
+      c.beginPath();
+      c.moveTo(dir * 10, hy - 7.5);
+      c.quadraticCurveTo(dir * 19, hy - 14, dir * 20, hy - 4.5);
+      c.quadraticCurveTo(dir * 14, hy - 3.2, dir * 11, hy - 1.6);
+      c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+      rr(c, dir > 0 ? 9.2 : -13.2, hy - 3.6, 4, 9.2, 1.9, steel, true);
+    }
+    c.fillStyle = steel;
+    c.beginPath(); c.arc(0, hy - 3.4, 13, Math.PI * 1.02, Math.PI * 1.98);
+    c.quadraticCurveTo(0, hy - 10.2, -13, hy - 3.4); c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.stroke();
+    rr(c, -13.3, hy - 7, 26.6, 4, 2, vgrad(c, hy - 7, hy - 3, flash ? "#FFF" : "#9A8AB2", flash ? "#FFF" : "#5A4A72"), true);
+    const sway = Math.sin(phase * 1.8) * 2.6;
+    for (let i = -3; i <= 3; i++) curve(c, 0, hy - 15.8, i * 2.4 + sway * 0.5, hy - 23.5, i * 3.5 + sway, hy - 18.5 - Math.abs(i) * 0.8, flash ? "#FFF" : "#F2C84B", 2.5);
+    circle(c, 0, hy - 15.9, 3.2, flash ? "#FFF" : "#D9A441", true);
+    drawMotif(c, "lion", 0, hy - 11.2, flash ? "#FFF" : "#5A4A72", 0.78);
+    const beardG = vgrad(c, hy + 4, hy + 16, shade(pal.hair, 0.18), shade(pal.hair, -0.06));
+    c.fillStyle = beardG;
+    c.beginPath();
+    c.moveTo(-9.6, hy + 2.5);
+    c.quadraticCurveTo(-10, hy + 12, -4, hy + 16);
+    c.quadraticCurveTo(0, hy + 17.5, 4, hy + 16);
+    c.quadraticCurveTo(10, hy + 12, 9.6, hy + 2.5);
+    c.quadraticCurveTo(5, hy + 6.8, 0, hy + 6.4);
+    c.quadraticCurveTo(-5, hy + 6.8, -9.6, hy + 2.5);
+    c.closePath(); c.fill();
+    ellipse(c, 0, hy + 6.7, 4.4, 1.95, shade(pal.hair, -0.03));
   } else { // 華雄 / 通用武將 Boss：兜鍪 + 紅纓 + 短髯
     const steel = vgrad(c, hy - 16, hy - 2, flash ? "#FFF" : "#E4D8C8", flash ? "#FFF" : "#9A8468");
     for (const dir of [-1, 1]) {
@@ -1529,7 +1855,7 @@ export function drawBoss(
   drawArm(c, pal, -1, phase, 0, { armor: motif !== "talisman", wideSleeve: motif === "talisman" });
   drawTorso(c, pal, bulk, phase, {
     armor: motif !== "talisman",
-    motif: motif === "talisman" ? "talisman" : motif === "tyrant" ? "demon" : "tiger",
+    motif: motif === "talisman" ? "talisman" : motif === "tyrant" ? "demon" : motif === "admiral" ? "target" : motif === "strategist" ? "eye" : motif === "cavalier" ? "lion" : "tiger",
     sash: flash ? "#FFF" : pal.trim,
   });
   // 肩甲金邊加強
@@ -1541,6 +1867,8 @@ export function drawBoss(
   const hand = drawArm(c, pal, 1, phase, attack, { armor: motif !== "talisman", wideSleeve: motif === "talisman", reach: 2 });
   if (motif === "talisman") drawEnemyWeapon(c, "talisman", hand, phase, attack, flash, glow);
   else if (motif === "tyrant") drawHalberdWeapon(c, hand.hx + 1.5, hand.hy, phase, attack, flash);
+  else if (motif === "strategist") drawFanWeapon(c, hand.hx + 2, hand.hy - 1, phase, attack, flash);
+  else if (motif === "cavalier") drawSpearWeapon(c, hand.hx + 1.5, hand.hy, phase, attack, flash);
   else drawDaoWeapon(c, hand.hx + 1.5, hand.hy, phase, attack, flash, true);
   ellipse(c, hand.hx + 1.2, hand.hy + 0.4, 3.3, 2.8, vgrad(c, hand.hy - 3, hand.hy + 3.6, shade(pal.skin, 0.08), shade(pal.skin, -0.14)));
   drawBossHead(c, def, pal, phase, flash, enraged);
@@ -1560,8 +1888,9 @@ export function drawBoss(
   c.beginPath(); c.roundRect(x - w / 2, ly - 13, w, 26, 13); c.stroke();
   c.strokeStyle = "rgba(255,243,214,0.45)"; c.lineWidth = 1;
   c.beginPath(); c.roundRect(x - w / 2 + 3, ly - 10, w - 6, 20, 10); c.stroke();
-  drawMotif(c, motif === "talisman" ? "talisman" : motif === "tyrant" ? "demon" : "tiger", x - w / 2 + 15, ly, alpha(glow, 0.98), 0.72);
-  drawMotif(c, motif === "talisman" ? "talisman" : motif === "tyrant" ? "demon" : "tiger", x + w / 2 - 15, ly, alpha(glow, 0.98), 0.72);
+  const plateMotif = motif === "talisman" ? "talisman" : motif === "tyrant" ? "demon" : motif === "admiral" ? "target" : motif === "strategist" ? "eye" : motif === "cavalier" ? "lion" : "tiger";
+  drawMotif(c, plateMotif, x - w / 2 + 15, ly, alpha(glow, 0.98), 0.72);
+  drawMotif(c, plateMotif, x + w / 2 - 15, ly, alpha(glow, 0.98), 0.72);
   c.fillStyle = "#FFF6E0";
   c.fillText(label, x, ly + 0.5);
 }

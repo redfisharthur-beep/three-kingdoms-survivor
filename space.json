@@ -1,0 +1,8 @@
+{
+  "description": "一款三國人物主題的倖存者類動作遊戲，玩家操控武將在怪潮中生存、升級並擊敗 Boss。",
+  "entry": "client/dist/index.html",
+  "name": "三國倖存者",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "san-guo-xing-cun-zhe"
+}

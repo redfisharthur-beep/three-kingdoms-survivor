@@ -31,7 +31,7 @@
 
 選單、解鎖、存檔會自動納入；`weapon` 填任意已註冊武器 id 作為起始武器。
 美術同樣資料驅動：`colors` 決定袍色/飾邊/膚色/髮色，`style` 決定頭飾與武器造型，
-`visual.motif`（dragon/moon/tiger/crane/flower/demon/star）決定胸前徽記，
+`visual.motif`（dragon/moon/tiger/crane/flower/demon/star/flame/eye/lion/target/sun）決定胸前徽記，
 `visual.cape` / `visual.glow` / `visual.bulk` 決定披風、腳下光暈與體型。
 走路彈跳、攻擊揮砍弧光、受傷擠壓閃白由引擎自動套用，新角色不需寫動畫程式。
 
@@ -68,18 +68,22 @@ fire_ox(e, w) {
 
 `BOSSES` 加一筆，`skills` 從 `charge / barrage / summon / slam` 組合；關卡 `MAPS.boss` 指向它即為最終 Boss。
 敵人美術以 `visual.motif` 指定配件組（turban/spear/bow/hood/shield/horse/rock/talisman/club），
-未填時依 `behavior` 自動選用；`visual.accent` / `visual.bulk` 控制點綴色與體型。
-Boss 以 `visual.motif`（talisman/tyrant/vanguard/warlord）+ `cape` + `glow` 定義專屬造型、光環與登場特效色。
+未填時依 `behavior` 自動選用；`visual.accent` / `visual.bulk` 控制點綴色與體型；
+`maps: ["chibi"]` 可限定敵人只在特定關卡登場。
+Boss 以 `visual.motif`（talisman/tyrant/vanguard/warlord/admiral/strategist/cavalier）+ `cape` + `glow` 定義專屬造型、光環與登場特效色。
 
 ## 新增關卡
 
-`data.ts` 的 `MAPS` 加一筆（地面配色 `ground/ground2/decor`、最終 Boss）。
-場景美術以 `theme` 指定裝飾物件組：`field`（原野：樹/營帳/草垛/柵欄/黃巾旗）或
-`fortress`（要塞：城牆/塔樓/火盆/旗幟/木桶/糧箱），另可填 `accent`（旗幟與色斑）、
-`fog`（霧色）、`light`、`path`（道路色）。地面紋理、道路、雲影、霧氣與晝夜色調由引擎自動生成，
-高裝飾物會與角色依 y 排序互相遮擋營造景深；全新主題才需在 `engine.ts` 的 `drawGround()` / `drawTallDecor()` 加分支。
-怪潮節奏在 `content.ts` 的 `TIMELINE` 宣告：每分鐘一筆 `{ spawnPerSec, hpMul, event }`，
-`event` 可為 `ring` 包圍、`swarm` 怪潮、`elite` 精英、`midboss`、`boss`。
+`data.ts` 的 `MAPS` 加一筆（地面配色 `ground/ground2/decor`、中 Boss `midBoss` 與台詞、
+最終 Boss、難度倍率 `spawnMul`/`hpMul`、難度標籤 `difficulty`、旗幟字 `flagChar`）。
+場景美術以 `theme` 指定裝飾物件組（清爽少物件）：`field`（原野）、`fortress`（要塞）、
+`river`（江岸：火船帆影/蘆葦/火盆）、`road`（官道：路標/柵欄/草垛）、`autumn`（秋原：秋楓/落葉），
+另可填 `accent`（旗幟與色斑）、`path`（道路色）；全新主題才需在 `engine.ts` 的
+`drawGround()` / `drawTallDecor()` 加分支，並在 `App.tsx` 的 `MapPreview` 加預覽。
+每關專屬怪潮在 `content.ts` 的 `MAP_TIMELINES[mapId]` 宣告（未登記沿用 `TIMELINE`）：
+每分鐘一筆 `{ spawnPerSec, hpMul, event }`，`event` 可為 `ring` 包圍、`swarm` 怪潮、
+`elite` 精英、`midboss`（7 分鐘）、`boss`（14 分鐘）。
+敵人組成以 `MAP_ENEMY_WEIGHTS[mapId]` 調整各敵人權重倍率（0 = 不出現）。
 
 ## 新增成就
 

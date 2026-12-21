@@ -4,9 +4,9 @@ export interface HeroDef {
   desc: string; weapon: string; unlockCost: number; unlockHint: string;
   hp: number; speed: number; damage: number; armor: number; magnet: number; crit: number;
   colors: { robe: string; trim: string; skin: string; hair: string; accent: string };
-  style: "spear" | "dao" | "snake" | "fan" | "dancer" | "halberd";
+  style: "spear" | "dao" | "snake" | "fan" | "dancer" | "halberd" | "qin" | "eyepatch" | "lancer" | "archer" | "rings";
   /** 美術註冊資料：新增武將沿用 style 時，可只改 motif / cape / glow 取得專屬辨識。 */
-  visual?: { motif: "dragon" | "moon" | "tiger" | "crane" | "flower" | "demon" | "star"; cape: string; glow: string; bulk?: number };
+  visual?: { motif: "dragon" | "moon" | "tiger" | "crane" | "flower" | "demon" | "star" | "flame" | "eye" | "lion" | "target" | "sun"; cape: string; glow: string; bulk?: number };
 }
 export const HEROES: HeroDef[] = [
   { id: "zhaoyun", name: "趙雲", title: "常山趙子龍", faction: "蜀", icon: "🐉", desc: "龍膽槍穿透一條線，速度與暴擊兼備，七進七出無人能擋。", weapon: "dragon_spear", unlockCost: 0, unlockHint: "初始武將", hp: 100, speed: 215, damage: 1.0, armor: 0, magnet: 70, crit: 0.12, colors: { robe: "#7FA8C9", trim: "#EAF2F8", skin: "#FFD9B8", hair: "#3A3A44", accent: "#C65D4E" }, style: "spear" , visual: { motif: "dragon", cape: "#EAF2F8", glow: "#8FC4E8", bulk: 1 } },
@@ -15,6 +15,11 @@ export const HEROES: HeroDef[] = [
   { id: "zhugeliang", name: "諸葛亮", title: "臥龍先生", faction: "蜀", icon: "🪭", desc: "羽扇揮出遲緩疾風，經驗與磁力出眾，運籌帷幄升級飛快。", weapon: "feather_fan", unlockCost: 800, unlockHint: "800 金幣解鎖", hp: 85, speed: 200, damage: 0.95, armor: 0, magnet: 110, crit: 0.1, colors: { robe: "#EDE6D6", trim: "#8FA998", skin: "#FFE0C2", hair: "#4A4038", accent: "#5B8C6E" }, style: "fan" , visual: { motif: "crane", cape: "#DDE8DC", glow: "#BFE3D8", bulk: 0.96 } },
   { id: "diaochan", name: "貂蟬", title: "閉月羞花", faction: "漢", icon: "🌸", desc: "魅惑讓敵人自相殘殺，移速最快、暴擊最高，翩若驚鴻。", weapon: "charm", unlockCost: 1500, unlockHint: "1500 金幣解鎖", hp: 90, speed: 235, damage: 0.95, armor: 0, magnet: 85, crit: 0.2, colors: { robe: "#E8A2B8", trim: "#FFF0F3", skin: "#FFE3D0", hair: "#3B2A30", accent: "#C65D7E" }, style: "dancer" , visual: { motif: "flower", cape: "#F7C8D8", glow: "#F2A0C0", bulk: 0.94 } },
   { id: "lubu", name: "呂布", title: "人中呂布", faction: "群", icon: "👹", desc: "方天畫戟高爆發旋斬，攻擊冠絕全場，馬中赤兔人中呂布。", weapon: "halberd", unlockCost: 3000, unlockHint: "3000 金幣解鎖", hp: 120, speed: 205, damage: 1.3, armor: 1, magnet: 60, crit: 0.15, colors: { robe: "#4A4048", trim: "#C65D4E", skin: "#F2C49B", hair: "#1F1B1E", accent: "#D9A441" }, style: "halberd" , visual: { motif: "demon", cape: "#7A2E35", glow: "#E88C7A", bulk: 1.12 } },
+  { id: "zhouyu", name: "周瑜", title: "美周郎・都督", faction: "吳", icon: "🔥", desc: "焦尾琴奏出火焰音波，範圍燃燒整片敵群，談笑間檣櫓灰飛煙滅。", weapon: "fire_qin", unlockCost: 2200, unlockHint: "2200 金幣解鎖", hp: 95, speed: 205, damage: 1.05, armor: 0, magnet: 90, crit: 0.12, colors: { robe: "#B85C4A", trim: "#F8E3C8", skin: "#FFE0C2", hair: "#2E2622", accent: "#8C3A2E" }, style: "qin" , visual: { motif: "flame", cape: "#7A3A34", glow: "#F28C4B", bulk: 0.97 } },
+  { id: "xiahoudun", name: "夏侯惇", title: "獨眼將軍", faction: "魏", icon: "👁️", desc: "拔矢啖睛的猛將，狂刀近戰吸血回命，血越少打得越兇、越打越回。", weapon: "blood_blade", unlockCost: 3400, unlockHint: "3400 金幣解鎖", hp: 155, speed: 185, damage: 1.12, armor: 3, magnet: 55, crit: 0.08, colors: { robe: "#4E5E74", trim: "#D8C49A", skin: "#E8B48C", hair: "#26221F", accent: "#33465E" }, style: "eyepatch" , visual: { motif: "eye", cape: "#33465E", glow: "#8FA8C9", bulk: 1.16 } },
+  { id: "machao", name: "馬超", title: "錦馬超・神威天將軍", faction: "蜀", icon: "🦁", desc: "虎頭湛金槍化作衝鋒槍影貫穿一整排，移速與穿透兼備，西涼鐵騎之魂。", weapon: "machao_spear", unlockCost: 2600, unlockHint: "2600 金幣解鎖", hp: 115, speed: 228, damage: 1.08, armor: 1, magnet: 65, crit: 0.14, colors: { robe: "#EDE8DC", trim: "#C65D4E", skin: "#FFD9B8", hair: "#3A3230", accent: "#A84A3C" }, style: "lancer" , visual: { motif: "lion", cape: "#C65D4E", glow: "#F2D98C", bulk: 1.04 } },
+  { id: "huangzhong", name: "黃忠", title: "老當益壯", faction: "蜀", icon: "🎯", desc: "寶雕弓專狙最強敵人，暴擊率全場最高，一箭定乾坤，百步穿楊。", weapon: "longbow", unlockCost: 1200, unlockHint: "1200 金幣解鎖", hp: 100, speed: 190, damage: 1.10, armor: 1, magnet: 70, crit: 0.22, colors: { robe: "#8C7A4E", trim: "#F2E6C8", skin: "#E8B48C", hair: "#E8E2D4", accent: "#6E5A34" }, style: "archer" , visual: { motif: "target", cape: "#6E5A34", glow: "#E8C84A", bulk: 1.02 } },
+  { id: "sunshangxiang", name: "孫尚香", title: "弓腰姬・梟姬", faction: "吳", icon: "☀️", desc: "日月雙環連環飛擲，移速全場最快，靈活走位間雙環不曾停歇。", weapon: "twin_rings", unlockCost: 1600, unlockHint: "1600 金幣解鎖", hp: 92, speed: 240, damage: 0.98, armor: 0, magnet: 80, crit: 0.16, colors: { robe: "#D97A5C", trim: "#FFF0DC", skin: "#FFE3D0", hair: "#33262A", accent: "#B85C3E" }, style: "rings" , visual: { motif: "sun", cape: "#F2C49B", glow: "#F8B86A", bulk: 0.94 } },
 ];
 
 export interface WeaponDef {
@@ -36,6 +41,11 @@ export const WEAPONS: WeaponDef[] = [
   { id: "poison", name: "毒霧葫蘆", icon: "🧪", desc: "在敵群留下持續毒霧", evolveName: "萬毒噬心", evolveDesc: "毒霧擴散並大幅增傷", pairPassive: "wine_gourd", rarity: 8 },
   { id: "cavalry", name: "西涼鐵騎", icon: "🐎", desc: "騎兵定期衝鋒貫穿全場", evolveName: "虎豹騎", evolveDesc: "雙隊騎兵交叉衝鋒", pairPassive: "war_horse", rarity: 6 },
   { id: "music", name: "廣陵散", icon: "🎵", desc: "音波圓環向外擴散傷敵", evolveName: "高山流水", evolveDesc: "音波三連環，震退更強", pairPassive: "jade_seal", rarity: 7 },
+  { id: "fire_qin", name: "焦尾琴", icon: "🎼", desc: "火焰音波圓環擴散，點燃敵群", evolveName: "火燒赤壁", evolveDesc: "三重火環並留下燃燒火海", pairPassive: "war_drum", rarity: 7 },
+  { id: "blood_blade", name: "啖睛狂刀", icon: "🗡️", desc: "近身狂斬，依傷害吸血回復", evolveName: "不死將軍", evolveDesc: "全方位血刃旋斬，吸血大增", pairPassive: "iron_armor", rarity: 7 },
+  { id: "machao_spear", name: "虎頭湛金槍", icon: "🦁", desc: "衝鋒槍影貫穿整排敵人", evolveName: "神威天將軍", evolveDesc: "三道槍影齊出，鐵騎隨行", pairPassive: "war_horse", rarity: 6 },
+  { id: "longbow", name: "寶雕弓", icon: "🎯", desc: "狙擊最強敵人，高額暴擊", evolveName: "百步穿楊", evolveDesc: "同時狙擊三名強敵", pairPassive: "strong_bow", rarity: 7 },
+  { id: "twin_rings", name: "日月雙環", icon: "⭕", desc: "雙環高速連擲，輕微追蹤", evolveName: "梟姬無雙", evolveDesc: "四環齊飛，連擲不停", pairPassive: "wind_boots", rarity: 8 },
 ];
 export const weaponById = (id: string) => WEAPONS.find((w) => w.id === id) ?? WEAPONS[0]!;
 
@@ -58,12 +68,19 @@ export const passiveById = (id: string) => PASSIVES.find((p) => p.id === id) ?? 
 export interface MapDef {
   id: string; name: string; icon: string; desc: string; boss: string; bossName: string;
   ground: string; ground2: string; decor: string;
-  /** 場景美術註冊資料：theme 決定裝飾物件組，新增關卡可沿用 field / fortress。 */
-  theme?: "field" | "fortress"; accent?: string; path?: string;
+  /** 場景美術註冊資料：theme 決定裝飾物件組（清爽少物件）；flagChar 為旗幟字。 */
+  theme?: "field" | "fortress" | "river" | "road" | "autumn"; accent?: string; path?: string;
+  /** 7 分鐘中 Boss（id 對應 content.ts BOSSES）與登場台詞。 */
+  midBoss: string; midBossName: string; midBossQuote: string;
+  /** 難度：生成率 / 敵人血量倍率（疊加在該關專屬怪潮時間表上）。 */
+  spawnMul: number; hpMul: number; difficulty: string; flagChar: string;
 }
 export const MAPS: MapDef[] = [
-  { id: "yellow_turban", name: "黃巾之亂", icon: "🌾", desc: "廣宗原野，黃巾賊蜂擁而至。最終 Boss：地公將軍 張寶", boss: "zhangbao", bossName: "地公將軍・張寶", ground: "#EAF0DE", ground2: "#DFE9CF", decor: "#8FA98C", theme: "field", accent: "#D9A441", path: "#E7DCC0" },
-  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#EFE8D8", ground2: "#E4DAC6", decor: "#A2937A", theme: "fortress", accent: "#C65D4E", path: "#DFD0B2" },
+  { id: "yellow_turban", name: "黃巾之亂", icon: "🌾", desc: "廣宗原野，黃巾賊蜂擁而至。最終 Boss：地公將軍 張寶", boss: "zhangbao", bossName: "地公將軍・張寶", ground: "#EAF0DE", ground2: "#DFE9CF", decor: "#8FA98C", theme: "field", accent: "#D9A441", path: "#E7DCC0", midBoss: "huaxiong", midBossName: "華雄", midBossQuote: "「吾乃華雄，誰敢一戰！」", spawnMul: 1, hpMul: 1, difficulty: "★☆☆☆☆ 入門", flagChar: "黃" },
+  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#EFE8D8", ground2: "#E4DAC6", decor: "#A2937A", theme: "fortress", accent: "#C65D4E", path: "#DFD0B2", midBoss: "huaxiong", midBossName: "華雄", midBossQuote: "「吾乃華雄，誰敢一戰！」", spawnMul: 1.12, hpMul: 1.3, difficulty: "★★☆☆☆ 進階", flagChar: "董" },
+  { id: "chibi", name: "赤壁之戰", icon: "🔥", desc: "江岸蘆葦、火船連環，曹軍水師弓弩齊發。最終 Boss：丞相 曹操", boss: "caocao", bossName: "丞相・曹操", ground: "#E4EFEA", ground2: "#D5E6DF", decor: "#7FA8A0", theme: "river", accent: "#E86A3C", path: "#E8D9B8", midBoss: "caimao", midBossName: "蔡瑁", midBossQuote: "「水師都督在此，江面寸步難行！」", spawnMul: 1.16, hpMul: 1.45, difficulty: "★★★☆☆ 挑戰", flagChar: "曹" },
+  { id: "changban", name: "長坂坡", icon: "🐎", desc: "護送突圍、塵土飛揚，虎豹騎與追兵咬住不放。最終 Boss：虎豹騎統領 曹純", boss: "caochun", bossName: "虎豹騎統領・曹純", ground: "#F0EAD8", ground2: "#E6DCC0", decor: "#A89A72", theme: "road", accent: "#5B7FA6", path: "#DCC9A0", midBoss: "xiahouen", midBossName: "夏侯恩", midBossQuote: "「青釭劍在此，休想過去！」", spawnMul: 1.24, hpMul: 1.62, difficulty: "★★★★☆ 險峻", flagChar: "曹" },
+  { id: "wuzhang", name: "五丈原", icon: "🍂", desc: "秋風落葉、星落五丈，魏軍鐵衛與精銳壓陣。最終 Boss：大都督 司馬懿", boss: "simayi", bossName: "大都督・司馬懿", ground: "#F2E8D6", ground2: "#EADBC0", decor: "#C49A6A", theme: "autumn", accent: "#B85C3E", path: "#E2CFA6", midBoss: "zhanghe", midBossName: "張郃", midBossQuote: "「魏軍張郃，奉命斷後！」", spawnMul: 1.32, hpMul: 1.85, difficulty: "★★★★★ 決戰", flagChar: "魏" },
 ];
 
 export interface MetaUpgrade { id: string; name: string; icon: string; desc: string; max: number; baseCost: number }
@@ -90,7 +107,11 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "level_30", name: "天下無雙", icon: "🌟", desc: "單局達到 30 級", reward: 500 },
   { id: "boss_slayer", name: "斬將奪旗", icon: "🏆", desc: "擊敗任意最終 Boss 通關", reward: 600 },
   { id: "win_hulao", name: "虎牢關英雄", icon: "🏯", desc: "在虎牢關通關", reward: 1000 },
-  { id: "unlock_all", name: "群英薈萃", icon: "🎭", desc: "解鎖全部 6 名武將", reward: 500 },
+  { id: "unlock_all", name: "群英薈萃", icon: "🎭", desc: "解鎖全部 11 名武將", reward: 500 },
+  { id: "win_chibi", name: "火燒赤壁", icon: "🔥", desc: "在赤壁之戰通關", reward: 1200 },
+  { id: "win_changban", name: "長坂英雄", icon: "🐎", desc: "在長坂坡通關", reward: 1500 },
+  { id: "win_wuzhang", name: "星落五丈原", icon: "🍂", desc: "在五丈原通關", reward: 2000 },
+  { id: "win_all_maps", name: "天下歸心", icon: "🗺️", desc: "五張關卡各通關至少一次（以戰績紀錄判定）", reward: 2500 },
   { id: "runs_10", name: "身經百戰", icon: "🗺️", desc: "完成 10 局遊戲", reward: 300 },
 ];
 

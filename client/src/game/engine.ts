@@ -5,7 +5,7 @@
 // WEAPON_BEHAVIORS 註冊表，新增武器只需加一筆定義 + 一個行為函式。
 // ============================================================
 import { HEROES, WEAPONS, PASSIVES, weaponById, passiveById, type HeroDef, type MapDef, type Profile } from "./data";
-import { ENEMIES, TIMELINE, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, type EnemyDef, type BossDef } from "./content";
+import { ENEMIES, TIMELINE, MAP_TIMELINES, MAP_ENEMY_WEIGHTS, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, type EnemyDef, type BossDef, type TimelineMinute } from "./content";
 import { drawHero, drawEnemy, drawBoss, setSpriteQuality } from "./sprites";
 import { audio } from "./audio";
 
@@ -48,6 +48,7 @@ interface Projectile {
   x: number; y: number; vx: number; vy: number; dmg: number; radius: number;
   pierce: number; life: number; kind: string; color: string; knock: number;
   homing: number; slow: number; burn: number; charm: boolean; hitSet: Set<Enemy>;
+  critBonus: number; critMul: number;
   angle: number; spin: number; friendly: boolean;
 }
 interface Pickup { x: number; y: number; vx: number; vy: number; kind: "gem" | "coin" | "meat" | "magnet" | "bomb" | "chest"; value: number; magnet: boolean; phase: number }
@@ -361,9 +362,11 @@ export class Engine {
     this.ambientAcc += dt * [2.6, 1.6, 0.8][this.quality]!;
     while (this.ambientAcc >= 1) {
       this.ambientAcc -= 1;
-      const fortress = (this.map.theme ?? (this.map.id === "hulao" ? "fortress" : "field")) === "fortress";
+      const theme = this.map.theme ?? "field";
       const ax = this.px + rand(-520, 520), ay = this.py + rand(-420, 320);
-      if (fortress) this.spawnParticle(ax, ay, rand(-16, 26), rand(-42, -18), rand(1.6, 2.8), rand(1.8, 3.2), Math.random() < 0.5 ? "#F2A65A" : "#F8D98C", -12, "spark");
+      if (theme === "fortress" || theme === "river") this.spawnParticle(ax, ay, rand(-16, 26), rand(-42, -18), rand(1.6, 2.8), rand(1.8, 3.2), Math.random() < 0.5 ? "#F2A65A" : "#F8D98C", -12, "spark");
+      else if (theme === "autumn") this.spawnParticle(ax, ay, rand(-40, -12), rand(14, 38), rand(2.2, 3.6), rand(3.4, 5.6), ["#D97A3C", "#C65D3E", "#E8B84A", "#B85C3E"][Math.floor(Math.random() * 4)]!, 5, "leaf");
+      else if (theme === "road") this.spawnParticle(ax, ay, rand(-46, -18), rand(2, 16), rand(1.8, 3.0), rand(2.6, 4.6), ["#E8DCC0", "#D8C49E", "#C9B896"][Math.floor(Math.random() * 3)]!, 2, "leaf");
       else this.spawnParticle(ax, ay, rand(-34, -8), rand(8, 30), rand(2.2, 3.6), rand(3.2, 5.4), ["#E8A2B8", "#8FA998", "#B03A2E", "#E8DCC0"][Math.floor(Math.random() * 4)]!, 4, "leaf");
     }
     this.gemComboT -= dt; if (this.gemComboT <= 0) this.gemCombo = 0;
@@ -411,11 +414,13 @@ export class Engine {
   }
 
   // ---------- 生成 ----------
-  private minute() { return Math.max(0, Math.min(Math.floor(this.time / 60) || 0, TIMELINE.length - 1)); }
+  private timeline(): TimelineMinute[] { return MAP_TIMELINES[this.map.id] ?? TIMELINE; }
+  private minute() { const tl = this.timeline(); return Math.max(0, Math.min(Math.floor(this.time / 60) || 0, tl.length - 1)); }
   private spawner(dt: number) {
-    const tl = TIMELINE[this.minute()]!;
+    const timeline = this.timeline();
+    const tl = timeline[this.minute()]!;
     const cap = this.quality === 2 ? 195 : 230;
-    this.spawnAcc += tl.spawnPerSec * dt * (this.map.id === "hulao" ? 1.12 : 1);
+    this.spawnAcc += tl.spawnPerSec * dt * this.map.spawnMul;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       if (this.enemies.length < cap) this.spawnEnemy(this.pickEnemyDef());
@@ -425,8 +430,8 @@ export class Engine {
     const ev = (key: string, at: number, fn: () => void) => {
       if (t >= at && !this.firedEvents.has(key)) { this.firedEvents.add(key); fn(); }
     };
-    for (let m = 1; m < TIMELINE.length; m++) {
-      const e = TIMELINE[m]!.event;
+    for (let m = 1; m < timeline.length; m++) {
+      const e = timeline[m]!.event;
       if (!e || e === "boss" || e === "midboss") continue;
       ev(`ev${m}`, m * 60, () => {
         if (e === "ring") { this.cb.onBanner("⚠️ 敵軍包圍！", "四面八方湧來了"); this.ringSpawn(36); }
@@ -435,9 +440,9 @@ export class Engine {
       });
     }
     ev("midboss", MIDBOSS_AT_SEC, () => {
-      this.cb.onBanner("⚔️ 華雄來襲！", "「吾乃華雄，誰敢一戰！」");
+      this.cb.onBanner(`⚔️ ${this.map.midBossName}來襲！`, this.map.midBossQuote);
       audio.boss();
-      this.spawnBoss("huaxiong", false);
+      this.spawnBoss(this.map.midBoss, false);
     });
     ev("boss", BOSS_AT_SEC, () => {
       this.cb.onBanner(`👹 ${this.map.bossName} 現身！`, "擊敗他，贏得勝利！");
@@ -448,11 +453,15 @@ export class Engine {
   }
   private pickEnemyDef(strong = false): EnemyDef {
     const min = this.time / 60;
-    const pool = ENEMIES.filter((e) => min >= e.unlockMin && (!strong || e.hp >= 40));
+    const weights = MAP_ENEMY_WEIGHTS[this.map.id];
+    const weightOf = (e: EnemyDef) => e.weight * (weights?.[e.id] ?? 1);
+    const pool = ENEMIES.filter((e) =>
+      min >= e.unlockMin && (!strong || e.hp >= 40) &&
+      (!e.maps || e.maps.includes(this.map.id)) && weightOf(e) > 0);
     const list = pool.length ? pool : ENEMIES.slice(0, 1);
-    let total = 0; for (const e of list) total += e.weight;
+    let total = 0; for (const e of list) total += weightOf(e);
     let r = Math.random() * total;
-    for (const e of list) { r -= e.weight; if (r <= 0) return e; }
+    for (const e of list) { r -= weightOf(e); if (r <= 0) return e; }
     return list[0]!;
   }
   private spawnPos(): { x: number; y: number } {
@@ -472,9 +481,8 @@ export class Engine {
     // 硬上限：包圍/怪潮/召喚等事件路徑也受控，避免敵人無上限累積（精英/Boss 不受限）
     if (!elite && this.enemies.length >= 285) return;
     const pos = x !== undefined && y !== undefined ? { x, y } : this.spawnPos();
-    const tl = TIMELINE[this.minute()]!;
-    const mapMul = this.map.id === "hulao" ? 1.3 : 1;
-    const hpMul = tl.hpMul * mapMul * (elite ? 22 : 1);
+    const tl = this.timeline()[this.minute()]!;
+    const hpMul = tl.hpMul * this.map.hpMul * (elite ? 22 : 1);
     const hp = def.hp * hpMul;
     this.enemies.push({
       def, x: pos.x, y: pos.y, vx: 0, vy: 0, hp, maxHp: hp,
@@ -553,10 +561,10 @@ export class Engine {
   }
 
   // ---------- 傷害 ----------
-  damageEnemy(e: Enemy, raw: number, knock = 0, kx = 0, ky = 0, opts: { slow?: number; burn?: number; poison?: number; charm?: number; noCrit?: boolean } = {}) {
-    if (e.dead) return;
-    const crit = !opts.noCrit && Math.random() < this.crit;
-    const dmg = raw * this.dmgMul * (crit ? 2 : 1) * rand(0.9, 1.1);
+  damageEnemy(e: Enemy, raw: number, knock = 0, kx = 0, ky = 0, opts: { slow?: number; burn?: number; poison?: number; charm?: number; noCrit?: boolean; critBonus?: number; critMul?: number } = {}): number {
+    if (e.dead) return 0;
+    const crit = !opts.noCrit && Math.random() < this.crit + (opts.critBonus ?? 0);
+    const dmg = raw * this.dmgMul * (crit ? (opts.critMul ?? 2) : 1) * rand(0.9, 1.1);
     e.hp -= dmg;
     e.flash = 0.09;
     if (knock > 0 && !e.boss) { const m = e.elite ? 0.25 : 1; e.knockX += kx * knock * m; e.knockY += ky * knock * m; }
@@ -577,6 +585,19 @@ export class Engine {
     }
     if (crit) this.spawnParticle(e.x, e.y - e.radius - 4, 0, -26, 0.42, 8.5, "#F2B84B", -30, "star");
     if (e.hp <= 0) this.killEnemy(e);
+    return dmg;
+  }
+  /** 回復玩家生命（吸血等武器用）；回傳實際回復量。 */
+  healPlayer(amount: number): number {
+    if (this.over || amount <= 0) return 0;
+    const before = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    const healed = this.hp - before;
+    if (healed >= 1) {
+      this.addText(this.px, this.py - 46, `💚 +${Math.round(healed)}`, "#8FC97F", 16);
+      for (let i = 0; i < 5; i++) this.spawnParticle(this.px + rand(-14, 14), this.py - 8, rand(-18, 18), rand(-72, -36), 0.55, 3.6, "#A8E0A0", -40, "heart");
+    }
+    return healed;
   }
   private killEnemy(e: Enemy) {
     if (e.dead) return;
@@ -776,7 +797,7 @@ export class Engine {
     this.eProjectiles.push({
       x: e.x, y: e.y - 8, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
       dmg: e.damage, radius: 7, pierce: 0, life: 3.2, kind: "arrow", color: "#FF5A2A",
-      knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false,
+      knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false, critBonus: 0, critMul: 2,
     });
   }
   private bossAI(e: Enemy, dt: number, d: number, dx: number, dy: number) {
@@ -804,7 +825,7 @@ export class Engine {
       const base = Math.random() * TAU;
       for (let i = 0; i < n; i++) {
         const a = base + (i / n) * TAU;
-        this.eProjectiles.push({ x: e.x, y: e.y - 14, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, dmg: e.damage * 0.8, radius: 8, pierce: 0, life: 3.4, kind: "fireball", color: "#FF6A2A", knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false });
+        this.eProjectiles.push({ x: e.x, y: e.y - 14, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, dmg: e.damage * 0.8, radius: 8, pierce: 0, life: 3.4, kind: "fireball", color: "#FF6A2A", knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false, critBonus: 0, critMul: 2 });
       }
       audio.explosion();
       this.rings.push({ x: e.x, y: e.y, radius: 18, maxRadius: 170, life: 0.5, color: "#F28C4B", width: 8 });
@@ -839,21 +860,24 @@ export class Engine {
       kind: opts.kind, color: opts.color, knock: opts.knock ?? 120, homing: opts.homing ?? 0,
       slow: opts.slow ?? 0, burn: opts.burn ?? 0, charm: opts.charm ?? false,
       hitSet: new Set(), angle: opts.angle, spin: opts.spin ?? 0, friendly: true,
+      critBonus: opts.critBonus ?? 0, critMul: opts.critMul ?? 2,
     });
   }
-  slashArc(angle: number, arc: number, radius: number, dmg: number, knock: number, color: string, opts: { slow?: number; burn?: number; charm?: number } = {}) {
+  slashArc(angle: number, arc: number, radius: number, dmg: number, knock: number, color: string, opts: { slow?: number; burn?: number; charm?: number; critBonus?: number } = {}): number {
     this.heroAttack = 1;
     this.slashes.push({ x: this.px, y: this.py, angle, arc, radius, life: 0.26, maxLife: 0.26, color });
     audio.slash();
+    let total = 0;
     for (const e of this.enemiesNear(this.px, this.py, radius)) {
       if (e.charmedT > 0) continue;
       let da = Math.atan2(e.y - this.py, e.x - this.px) - angle;
       while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
       if (Math.abs(da) <= arc / 2 + Math.atan2(e.radius, Math.max(30, Math.hypot(e.x - this.px, e.y - this.py)))) {
         const d = Math.hypot(e.x - this.px, e.y - this.py) || 1;
-        this.damageEnemy(e, dmg, knock, (e.x - this.px) / d, (e.y - this.py) / d, opts);
+        total += this.damageEnemy(e, dmg, knock, (e.x - this.px) / d, (e.y - this.py) / d, opts);
       }
     }
+    return total;
   }
   explodeAt(x: number, y: number, radius: number, dmg: number, color: string, knock = 260) {
     audio.explosion();
@@ -903,6 +927,7 @@ export class Engine {
         const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
         this.damageEnemy(e, p.dmg, p.knock, (e.x - p.x) / d, (e.y - p.y) / d, {
           slow: p.slow || undefined, burn: p.burn || undefined, charm: p.charm ? 3.2 : undefined,
+          critBonus: p.critBonus || undefined, critMul: p.critMul,
         });
         if (p.kind === "bomb") { p.life = 0; this.explodeAt(p.x, p.y, 92 * this.areaMul, p.dmg * 0.9, "#F28C4B"); break; }
         if (p.pierce > 0) p.pierce--;
@@ -929,12 +954,13 @@ export class Engine {
         for (const e of this.enemiesNear(z.x, z.y, z.radius)) {
           if (e.charmedT > 0) continue;
           if (z.kind === "poison") this.damageEnemy(e, z.dps * 0.34, 0, 0, 0, { poison: z.dps * 0.5, noCrit: true });
+          else if (z.kind === "fire") this.damageEnemy(e, z.dps * 0.34, 20, (e.x - z.x) / 80, (e.y - z.y) / 80, { burn: z.dps * 0.45, noCrit: true });
           else this.damageEnemy(e, z.dps * 0.34, 30, (e.x - z.x) / 80, (e.y - z.y) / 80, { noCrit: true });
         }
       }
       if (Math.random() < dt * 10) {
         const a = Math.random() * TAU, r = Math.random() * z.radius;
-        this.spawnParticle(z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, rand(-10, 10), rand(-46, -18), 0.7, rand(4, 8), z.kind === "poison" ? "rgba(140,200,120,0.55)" : "rgba(140,190,220,0.5)", -30, "circle");
+        this.spawnParticle(z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, rand(-10, 10), rand(-46, -18), 0.7, rand(4, 8), z.kind === "poison" ? "rgba(140,200,120,0.55)" : z.kind === "fire" ? "rgba(242,140,75,0.6)" : "rgba(140,190,220,0.5)", -30, "circle");
       }
     }
     { let w = 0; for (let i = 0; i < this.zones.length; i++) { const z = this.zones[i]!; if (z.life > 0) this.zones[w++] = z; } this.zones.length = w; }
@@ -1224,8 +1250,13 @@ export class Engine {
     for (const z of this.zones) {
       const x = sx(z.x), y = sy(z.y);
       const poison = z.kind === "poison";
+      const fire = z.kind === "fire";
       const g = c.createRadialGradient(x, y, 4, x, y, z.radius);
-      if (poison) {
+      if (fire) {
+        g.addColorStop(0, "rgba(248,190,90,0.46)");
+        g.addColorStop(0.62, "rgba(242,120,62,0.34)");
+        g.addColorStop(1, "rgba(198,80,45,0.06)");
+      } else if (poison) {
         g.addColorStop(0, "rgba(168,216,138,0.42)");
         g.addColorStop(0.62, "rgba(120,190,105,0.30)");
         g.addColorStop(1, "rgba(90,160,80,0.05)");
@@ -1237,7 +1268,7 @@ export class Engine {
       c.fillStyle = g;
       c.beginPath(); c.arc(x, y, z.radius, 0, TAU); c.fill();
       // 旋轉虛線外圈 + 內圈
-      c.strokeStyle = poison ? "rgba(90,160,80,0.72)" : "rgba(90,150,190,0.72)";
+      c.strokeStyle = fire ? "rgba(220,100,50,0.78)" : poison ? "rgba(90,160,80,0.72)" : "rgba(90,150,190,0.72)";
       c.lineWidth = 3; c.setLineDash([13, 9]); c.lineDashOffset = -this.time * 36;
       c.beginPath(); c.arc(x, y, z.radius, 0, TAU); c.stroke();
       c.setLineDash([5, 11]); c.lineDashOffset = this.time * 24;
@@ -1251,15 +1282,15 @@ export class Engine {
         const bx = x + Math.cos(a) * rr2;
         const by = y + Math.sin(a) * rr2 * 0.92 - Math.sin(this.time * 2.6 + i * 1.7) * 3;
         const br = 3.5 + hash2(i * 13, 3) * 6.5;
-        c.fillStyle = poison ? "rgba(214,244,190,0.50)" : "rgba(220,244,252,0.50)";
+        c.fillStyle = fire ? "rgba(255,230,180,0.55)" : poison ? "rgba(214,244,190,0.50)" : "rgba(220,244,252,0.50)";
         c.beginPath(); c.arc(bx, by, br, 0, TAU); c.fill();
         c.fillStyle = "rgba(255,255,255,0.75)";
         c.beginPath(); c.arc(bx - br * 0.32, by - br * 0.34, br * 0.30, 0, TAU); c.fill();
       }
-      if (poison) {
+      if (poison || fire) {
         c.font = "19px serif"; c.textAlign = "center"; c.textBaseline = "middle";
         c.globalAlpha = 0.72;
-        c.fillText("☠️", x, y - z.radius * 0.52 + Math.sin(this.time * 2.2) * 3);
+        c.fillText(fire ? "🔥" : "☠️", x, y - z.radius * 0.52 + Math.sin(this.time * 2.2) * 3);
         c.globalAlpha = 1;
       }
     }
@@ -1751,6 +1782,43 @@ export class Engine {
         c.fill();
         c.fillStyle = "rgba(255,255,255,0.85)";
         c.beginPath(); c.ellipse(5, -2.5, 4.6, 3, -0.4, 0, TAU); c.fill();
+      } else if (p.kind === "lance") {
+        // 馬超衝鋒槍影：放大金槍 + 白色衝擊錐
+        const glow = c.createRadialGradient(10, 0, 1, 10, 0, 42);
+        glow.addColorStop(0, "rgba(248,217,140,0.6)"); glow.addColorStop(1, "rgba(248,217,140,0)");
+        c.fillStyle = glow; c.beginPath(); c.arc(10, 0, 42, 0, TAU); c.fill();
+        c.fillStyle = "rgba(255,253,244,0.35)";
+        c.beginPath(); c.moveTo(34, 0); c.lineTo(-16, -17); c.lineTo(-9, 0); c.lineTo(-16, 17); c.closePath(); c.fill();
+        c.strokeStyle = "#8A6D3E"; c.lineWidth = 7; c.lineCap = "round";
+        c.beginPath(); c.moveTo(-26, 0); c.lineTo(16, 0); c.stroke();
+        c.strokeStyle = "#F2D98C"; c.lineWidth = 2.6;
+        c.beginPath(); c.moveTo(-25, -1.8); c.lineTo(15, -1.8); c.stroke();
+        const tipG = c.createLinearGradient(13, 0, 38, 0);
+        tipG.addColorStop(0, "#E8C84A"); tipG.addColorStop(1, "#FFFDF4");
+        c.fillStyle = tipG;
+        c.beginPath(); c.moveTo(38, 0); c.lineTo(14, -7.5); c.lineTo(18, 0); c.lineTo(14, 7.5); c.closePath(); c.fill();
+        c.strokeStyle = "rgba(138,109,62,0.6)"; c.lineWidth = 1.3; c.stroke();
+        c.fillStyle = "#C65D4E"; c.beginPath(); c.arc(11, 0, 5.6, 0, TAU); c.fill();
+        c.strokeStyle = "#E88C7A"; c.lineWidth = 2.8;
+        for (let i = -1; i <= 1; i++) {
+          c.beginPath(); c.moveTo(8, i * 2.8);
+          c.quadraticCurveTo(-4, i * 6 + Math.sin(this.time * 18 + i) * 2, -13, i * 7.5);
+          c.stroke();
+        }
+      } else if (p.kind === "ring") {
+        const spin = this.time * 16 + p.x * 0.05;
+        const glow = c.createRadialGradient(0, 0, 1, 0, 0, 24);
+        glow.addColorStop(0, p.color + "66"); glow.addColorStop(1, p.color + "00");
+        c.fillStyle = glow; c.beginPath(); c.arc(0, 0, 24, 0, TAU); c.fill();
+        c.save(); c.rotate(spin);
+        c.strokeStyle = p.color; c.lineWidth = 4.6;
+        c.beginPath(); c.arc(0, 0, 10.5, 0, TAU); c.stroke();
+        c.strokeStyle = "rgba(122,90,58,0.8)"; c.lineWidth = 1.4;
+        c.beginPath(); c.arc(0, 0, 13.2, 0, TAU); c.stroke();
+        c.beginPath(); c.arc(0, 0, 7.9, 0, TAU); c.stroke();
+        c.fillStyle = "#C65D4E"; c.beginPath(); c.arc(10.5, 0, 2.5, 0, TAU); c.fill();
+        c.fillStyle = "#FFF3D6"; c.beginPath(); c.arc(-10.5, 0, 2.1, 0, TAU); c.fill();
+        c.restore();
       } else if (p.kind === "horse") {
         if (p.vx < 0) c.scale(-1, 1);
         const gallop = Math.sin(this.time * 13 + p.y * 0.05);
@@ -2164,7 +2232,8 @@ export class Engine {
   }
 
   private drawGround(c: CanvasRenderingContext2D, camX: number, camY: number, W: number, H: number): TallDecor[] {
-    const fortress = (this.map.theme ?? (this.map.id === "hulao" ? "fortress" : "field")) === "fortress";
+    const theme = this.map.theme ?? "field";
+    const fortress = theme === "fortress";
     const accent = this.map.accent ?? "#E8C84A";
     const pathCol = this.map.path ?? "#CBB98F";
     // 底色漸層（光感）
@@ -2244,7 +2313,10 @@ export class Engine {
               c.beginPath(); c.ellipse(tx, ty, 2.4 + hx * 3.4, 1.7 + hy * 2.2, hx * 3, 0, TAU); c.fill();
             }
           } else {
-            c.strokeStyle = hx > 0.45 ? "rgba(74,102,72,0.34)" : "rgba(110,140,104,0.28)";
+            c.strokeStyle = theme === "autumn" ? (hx > 0.45 ? "rgba(184,110,62,0.36)" : "rgba(212,154,92,0.30)")
+              : theme === "river" ? (hx > 0.45 ? "rgba(84,140,140,0.34)" : "rgba(120,168,160,0.28)")
+              : theme === "road" ? (hx > 0.45 ? "rgba(160,140,100,0.34)" : "rgba(190,170,130,0.28)")
+              : hx > 0.45 ? "rgba(74,102,72,0.34)" : "rgba(110,140,104,0.28)";
             c.lineWidth = 1.7; c.lineCap = "round";
             const sway = Math.sin(this.time * 2.1 + gx * 1.7 + gy + i) * 1.3;
             c.beginPath(); c.moveTo(tx, ty);
@@ -2349,7 +2421,23 @@ export class Engine {
         const wy = gy * tile + 58 + h3 * 48;
         const sx2 = wx - camX, sy2 = wy - camY;
         const seed = h1 * 100 + h2 * 10 + h3;
-        if (!fortress) {
+        if (theme === "river") {
+          if (h1 < 0.016) tall.push({ x: sx2, y: sy2, wy, kind: "sail", seed, scale: 0.92 + h3 * 0.26 });
+          else if (h1 < 0.034) tall.push({ x: sx2, y: sy2, wy, kind: "reed", seed, scale: 0.92 + h2 * 0.3 });
+          else if (h1 < 0.046) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
+          else if (h1 < 0.056) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
+        } else if (theme === "road") {
+          if (h1 < 0.014) tall.push({ x: sx2, y: sy2, wy, kind: "signpost", seed, scale: 0.95 + h3 * 0.2 });
+          else if (h1 < 0.028) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.9 + h3 * 0.3 });
+          else if (h1 < 0.040) tall.push({ x: sx2, y: sy2, wy, kind: "fence", seed, scale: 1 });
+          else if (h1 < 0.050) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
+          else if (h1 < 0.060) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
+        } else if (theme === "autumn") {
+          if (h1 < 0.026) tall.push({ x: sx2, y: sy2, wy, kind: "maple", seed, scale: 0.92 + h3 * 0.32 });
+          else if (h1 < 0.038) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
+          else if (h1 < 0.048) tall.push({ x: sx2, y: sy2, wy, kind: "crate", seed, scale: 0.92 + h2 * 0.24 });
+          else if (h1 < 0.056) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
+        } else if (!fortress) {
           if (h1 < 0.030) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.92 + h3 * 0.34 });
           else if (h1 < 0.045) tall.push({ x: sx2, y: sy2, wy, kind: "tent", seed, scale: 0.95 + h2 * 0.22 });
           else if (h1 < 0.055) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
@@ -2557,7 +2645,7 @@ export class Engine {
         c.fillStyle = "rgba(255,246,224,0.94)";
         c.font = "900 14px \"Zen Maru Gothic\", sans-serif";
         c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillText(d.kind === "banner" ? "黃" : "董", 15.5, -45.8 + wave * 0.55);
+        c.fillText(this.map.flagChar, 15.5, -45.8 + wave * 0.55);
         // 底座石
         c.fillStyle = "#9A8B72";
         c.beginPath(); c.ellipse(0, 6.5, 11, 4.6, 0, 0, TAU); c.fill();
@@ -2774,6 +2862,128 @@ export class Engine {
         c.font = "900 13px \"Zen Maru Gothic\", sans-serif";
         c.textAlign = "center"; c.textBaseline = "middle";
         c.fillText("糧", 0, -9.2);
+        break;
+      }
+      case "sail": { // 赤壁：火船帆影（船身 + 白帆 + 火光）
+        shadow(40, 0.20);
+        const hullG = c.createLinearGradient(0, -8, 0, 10);
+        hullG.addColorStop(0, "#9A7350"); hullG.addColorStop(1, "#5C4230");
+        c.fillStyle = hullG;
+        c.beginPath();
+        c.moveTo(-38, -2); c.quadraticCurveTo(-30, 9, -12, 10.5);
+        c.lineTo(24, 10.5); c.quadraticCurveTo(36, 8, 40, -4);
+        c.quadraticCurveTo(20, 1.5, 0, 1.5); c.quadraticCurveTo(-24, 1.5, -38, -2);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(74,52,34,0.55)"; c.lineWidth = 1.3; c.stroke();
+        c.strokeStyle = "#6E5640"; c.lineWidth = 3.4; c.lineCap = "round";
+        c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -52); c.stroke();
+        const wave = Math.sin(this.time * 2.6 + seed) * 2.4;
+        const sailG = c.createLinearGradient(-4, -50, 30, -8);
+        sailG.addColorStop(0, "#FFF8E8"); sailG.addColorStop(1, "#E4D2AE");
+        c.fillStyle = sailG;
+        c.beginPath();
+        c.moveTo(2, -50);
+        c.quadraticCurveTo(24 + wave, -38, 27 + wave, -12);
+        c.quadraticCurveTo(14, -16, 2, -14);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(150,126,88,0.55)"; c.lineWidth = 1.2; c.stroke();
+        c.fillStyle = accent;
+        c.beginPath();
+        c.moveTo(0, -52); c.quadraticCurveTo(10, -51 + wave * 0.5, 18, -47.5 + wave * 0.5);
+        c.quadraticCurveTo(9, -45, 0, -44.5); c.closePath(); c.fill();
+        // 船頭火盆
+        const flick = Math.sin(this.time * 9 + seed * 3) * 1.6;
+        c.fillStyle = "rgba(242,120,62,0.9)";
+        c.beginPath();
+        c.moveTo(28, -4); c.quadraticCurveTo(31, -14 - flick, 34.5, -4);
+        c.quadraticCurveTo(31.5, -1, 28, -4); c.fill();
+        c.fillStyle = "rgba(255,243,200,0.95)";
+        c.beginPath(); c.ellipse(31.4, -6.5, 1.9, 3.6, 0, 0, TAU); c.fill();
+        break;
+      }
+      case "reed": { // 江岸蘆葦
+        shadow(22, 0.14);
+        for (let i = -4; i <= 4; i++) {
+          const sway = Math.sin(this.time * 2.2 + seed + i * 0.8) * 2.6;
+          const hgt = 34 - Math.abs(i) * 2.6;
+          c.strokeStyle = i % 2 ? "#7FA88C" : "#5E8A72"; c.lineWidth = 2.4; c.lineCap = "round";
+          c.beginPath(); c.moveTo(i * 4.6, 6);
+          c.quadraticCurveTo(i * 5.4 + sway * 0.5, 6 - hgt * 0.6, i * 6.4 + sway, 6 - hgt);
+          c.stroke();
+          c.fillStyle = "#E8DCC0";
+          c.beginPath(); c.ellipse(i * 6.4 + sway, 4 - hgt, 2.3, 5.2, sway * 0.04, 0, TAU); c.fill();
+        }
+        break;
+      }
+      case "signpost": { // 長坂坡路標
+        shadow(18, 0.18);
+        c.strokeStyle = "#7A5A3E"; c.lineWidth = 4.6; c.lineCap = "round";
+        c.beginPath(); c.moveTo(0, 8); c.lineTo(0, -38); c.stroke();
+        c.strokeStyle = "#9A7A58"; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(-1.3, 6); c.lineTo(-1.3, -36); c.stroke();
+        const board = (by: number, dir: number, text: string) => {
+          const g = c.createLinearGradient(0, by - 7, 0, by + 7);
+          g.addColorStop(0, "#C09A6B"); g.addColorStop(1, "#8A6544");
+          c.fillStyle = g;
+          c.beginPath();
+          c.moveTo(-2 * dir, by - 6.5); c.lineTo(24 * dir, by - 6.5);
+          c.lineTo(30 * dir, by); c.lineTo(24 * dir, by + 6.5); c.lineTo(-2 * dir, by + 6.5);
+          c.closePath(); c.fill();
+          c.strokeStyle = "rgba(90,64,42,0.55)"; c.lineWidth = 1.2; c.stroke();
+          c.fillStyle = "#FFF6E0";
+          c.font = "900 10.5px \"Zen Maru Gothic\", sans-serif";
+          c.textAlign = "center"; c.textBaseline = "middle";
+          c.fillText(text, 11 * dir, by + 0.5);
+        };
+        board(-30, 1, "當陽");
+        board(-15, -1, "長坂");
+        c.fillStyle = "#9A8B72";
+        c.beginPath(); c.ellipse(0, 8.5, 11, 4.4, 0, 0, TAU); c.fill();
+        break;
+      }
+      case "maple": { // 五丈原秋楓
+        shadow(30, 0.22);
+        const trunkG = c.createLinearGradient(-6, -34, 6, 4);
+        trunkG.addColorStop(0, "#8A6544"); trunkG.addColorStop(1, "#543E2A");
+        c.fillStyle = trunkG;
+        c.beginPath();
+        c.moveTo(-5.5, 4); c.quadraticCurveTo(-4, -16, -2.6, -30);
+        c.lineTo(2.8, -30); c.quadraticCurveTo(4.2, -14, 6, 4);
+        c.quadraticCurveTo(0, 7, -5.5, 4);
+        c.closePath(); c.fill();
+        c.strokeStyle = "rgba(74,52,34,0.55)"; c.lineWidth = 1.2; c.stroke();
+        c.strokeStyle = "#6E4E34"; c.lineWidth = 3.6; c.lineCap = "round";
+        c.beginPath(); c.moveTo(-1, -24); c.quadraticCurveTo(-11, -31, -16, -38); c.stroke();
+        c.beginPath(); c.moveTo(1.5, -26); c.quadraticCurveTo(10, -33, 15, -40); c.stroke();
+        const sway = Math.sin(this.time * 1.35 + seed) * 1.5;
+        const blobs: [number, number, number, string][] = [
+          [0, -52, 26, "#C65D3E"], [-18, -40, 18, "#D97A3C"], [18, -41, 19, "#D97A3C"],
+          [-9, -60, 18, "#E8A23E"], [11, -59, 17, "#D98C4A"], [0, -44, 20, "#C96A44"],
+        ];
+        for (const [bx, by, br, col] of blobs) {
+          const g = c.createRadialGradient(bx + sway - br * 0.32, by - br * 0.36, 2, bx + sway, by, br);
+          g.addColorStop(0, col);
+          g.addColorStop(1, "#8C4630");
+          c.fillStyle = g;
+          c.beginPath(); c.arc(bx + sway, by, br, 0, TAU); c.fill();
+        }
+        c.fillStyle = "rgba(255,240,214,0.4)";
+        for (const [bx, by, br] of [[-12, -62, 8.5], [8, -66, 7], [-22, -48, 6]] as const) {
+          c.beginPath(); c.ellipse(bx + sway, by, br, br * 0.55, -0.5, 0, TAU); c.fill();
+        }
+        // 落葉
+        for (let i = 0; i < 5; i++) {
+          const t = (this.time * (0.22 + i * 0.045) + hash2(Math.round(seed * 10) + i * 7, 6)) % 1;
+          const lx = Math.sin(seed + i * 2.2) * 20 + t * -14 + sway;
+          const ly = -48 + t * 52;
+          c.save(); c.translate(lx, ly); c.rotate(this.time * 2.4 + i * 1.7);
+          c.fillStyle = ["#D97A3C", "#E8B84A", "#C65D3E"][i % 3]!;
+          c.globalAlpha = 0.9 - t * 0.35;
+          c.beginPath();
+          c.moveTo(0, -4.2); c.quadraticCurveTo(3.6, -1, 0, 4.2); c.quadraticCurveTo(-3.6, -1, 0, -4.2);
+          c.fill(); c.restore();
+          c.globalAlpha = 1;
+        }
         break;
       }
       default:
@@ -3023,6 +3233,115 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * TAU;
       e.spawnParticle(e.px + Math.cos(a) * 40, e.py - 14 + Math.sin(a) * 26, Math.cos(a) * 70, -46, 0.8, 5, "#D8C8F2", -30, "star");
+    }
+  },
+  fire_qin(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.25 : 1.7) * e.cdMul;
+    const waves = w.evolved ? 3 : 1 + Math.floor(w.level / 3);
+    const radius = (165 + w.level * 24) * e.areaMul * (w.evolved ? 1.22 : 1);
+    const dmg = 22 + w.level * 11;
+    audio.charm();
+    for (let i = 0; i < waves; i++) {
+      const r = radius * (0.55 + i * 0.34);
+      e.rings.push({ x: e.px, y: e.py, radius: 20, maxRadius: r, life: 0.55, color: ["#F28C4B", "#E86A3C", "#F8C86A"][i % 3]!, width: 7 });
+      for (const en of e.enemiesNear(e.px, e.py, r)) {
+        if (en.charmedT > 0) continue;
+        const d = Math.hypot(en.x - e.px, en.y - e.py) || 1;
+        if (d > r - 105) e.damageEnemy(en, dmg, 300, (en.x - e.px) / d, (en.y - e.py) / d, { burn: 14 + w.level * 5 });
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * TAU;
+      e.spawnParticle(e.px + Math.cos(a) * 44, e.py - 14 + Math.sin(a) * 28, Math.cos(a) * 76, -58, 0.8, 5, "#F8B86A", -40, "spark");
+    }
+    if (w.evolved) {
+      // 火海：落在最近敵群中心（無敵時落在腳下），受 zones 上限控管
+      const t = e.nearestEnemy(e.px, e.py, 520);
+      e.zones.push({ x: t ? t.x : e.px, y: t ? t.y : e.py, radius: (92 + w.level * 8) * e.areaMul, dps: 26 + w.level * 9, life: 3.2, kind: "fire", tick: 0 });
+    }
+  },
+  blood_blade(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 0.7 : 1.0) * e.cdMul;
+    w.side *= -1;
+    const radius = (118 + w.level * 13) * e.areaMul * (w.evolved ? 1.3 : 1);
+    const dmg = 26 + w.level * 12;
+    let dealt = 0;
+    if (w.evolved) {
+      dealt += e.slashArc(0, TAU, radius, dmg, 340, "#C65D4E");
+      dealt += e.slashArc(Math.PI / 4, TAU, radius * 0.72, dmg * 0.6, 300, "#E88C7A");
+    } else {
+      const base = aimAngle(e);
+      dealt += e.slashArc(base + w.side * 0.45, 2.7, radius, dmg, 340, "#C65D4E");
+      if (w.level >= 3) dealt += e.slashArc(base + Math.PI - w.side * 0.45, 2.0, radius * 0.85, dmg * 0.7, 300, "#E88C7A");
+    }
+    // 吸血：依實際傷害比例回復，單次封頂避免怪堆中無限回滿
+    const leechRate = w.evolved ? 0.045 : 0.028;
+    const cap = (w.evolved ? 10 : 5) + w.level * 1.1;
+    if (dealt > 0) e.healPlayer(Math.min(dealt * leechRate, cap));
+  },
+  machao_spear(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.85 : 2.3) * e.cdMul;
+    const base = aimAngle(e);
+    const lanes = w.evolved ? 3 : w.level >= 4 ? 2 : 1;
+    audio.shoot();
+    e.addText(e.px, e.py - 62, "🦁 神威衝鋒！", "#FFF3D6", 19);
+    for (let i = 0; i < lanes; i++) {
+      const off = (i - (lanes - 1) / 2) * 64;
+      const ox = Math.cos(base + Math.PI / 2) * off;
+      const oy = Math.sin(base + Math.PI / 2) * off;
+      e.fire({
+        x: e.px + ox - Math.cos(base) * 30, y: e.py - 10 + oy - Math.sin(base) * 30,
+        angle: base, speed: 920, dmg: 52 + w.level * 22, kind: "lance", color: "#F2D98C",
+        pierce: 999, radius: 27 * e.areaMul, knock: 720, life: 0.72,
+      });
+    }
+    if (w.evolved) {
+      e.fire({
+        x: e.px - Math.cos(base) * 560, y: e.py - Math.sin(base) * 560,
+        angle: base, speed: 620, dmg: 46 + w.level * 18, kind: "horse", color: "#EDE8DC",
+        pierce: 999, radius: 40, knock: 620, life: 2.1,
+      });
+    }
+    e.shake = Math.max(e.shake, 2.6);
+  },
+  longbow(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.15 : 1.55) * e.cdMul;
+    // 狙擊最強敵人（血量上限最高，Boss 優先自然浮現）
+    const targets = e.enemies
+      .filter((en) => !en.dead && en.charmedT <= 0 && Math.hypot(en.x - e.px, en.y - e.py) < 940)
+      .sort((a, b) => b.maxHp - a.maxHp)
+      .slice(0, w.evolved ? 3 : 1);
+    if (!targets.length) { w.timer = 0.3; return; }
+    audio.shoot();
+    for (const t of targets) {
+      const a = Math.atan2(t.y - (e.py - 12), t.x - e.px);
+      e.rings.push({ x: t.x, y: t.y, radius: 30, maxRadius: 12, life: 0.32, color: "#E8C84A", width: 3.5 });
+      e.fire({
+        x: e.px, y: e.py - 12, angle: a, speed: 1050, dmg: 46 + w.level * 20,
+        kind: "arrow", color: "#E8C84A", pierce: 1 + Math.floor(w.level / 2) + (w.evolved ? 3 : 0),
+        radius: 13, knock: 260, life: 1.0, critBonus: 0.35, critMul: 2.6,
+      });
+    }
+  },
+  twin_rings(e, w) {
+    if (w.timer > 0) return;
+    const shots = w.evolved ? 4 : 2 + Math.floor(w.level / 3);
+    w.timer = (w.evolved ? 0.34 : 0.44) * e.cdMul;
+    w.side *= -1;
+    audio.shoot();
+    const base = aimAngle(e);
+    for (let i = 0; i < shots; i++) {
+      const spread = (i - (shots - 1) / 2) * 0.17 + w.side * 0.05;
+      e.fire({
+        x: e.px, y: e.py - 12, angle: base + spread, speed: 640,
+        dmg: 13 + w.level * 6, kind: "ring", color: i % 2 ? "#E8E2D4" : "#F2C84B",
+        pierce: 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0), radius: 16 * e.areaMul,
+        knock: 130, homing: 2.6, life: 0.92,
+      });
     }
   },
 };
