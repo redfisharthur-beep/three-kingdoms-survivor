@@ -54,74 +54,46 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
       ctx.clearRect(0, 0, size, size);
       const cx = size / 2, cy = size / 2;
       const R = size / 2 - 3;
-      // 立繪舞台：放射光 + 漸層底 + 飾環
+      // 立繪舞台：清爽圓盤（角色本體維持水墨工筆，舞台回到明亮莫蘭迪）
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
       const bg = ctx.createRadialGradient(cx, cy - R * 0.42, 4, cx, cy, R * 1.18);
-      bg.addColorStop(0, "#FBF5E4");
-      bg.addColorStop(0.5, hero.colors.robe + "2E");
-      bg.addColorStop(1, hero.colors.robe + "5C");
+      bg.addColorStop(0, "#FFFFFF");
+      bg.addColorStop(0.55, hero.colors.robe + "26");
+      bg.addColorStop(1, hero.colors.robe + "4D");
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
-      // 遠山淡影（兩層墨山 + 朱砂小日）
-      ctx.fillStyle = "rgba(176,58,46,0.82)";
-      ctx.beginPath(); ctx.arc(cx + R * 0.52, cy - R * 0.52, R * 0.13, 0, Math.PI * 2); ctx.fill();
-      for (const [baseY, amp, col] of [[0.34, 0.34, "rgba(70,86,80,0.30)"], [0.52, 0.26, "rgba(52,66,60,0.42)"]] as const) {
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.moveTo(cx - R, cy + R * baseY);
-        const peaks = [0.2, 0.85, 0.42, 1, 0.5, 0.78, 0.3];
-        peaks.forEach((pk, i) => {
-          ctx.lineTo(cx - R + ((i + 0.5) / peaks.length) * R * 2, cy + R * baseY - R * amp * pk);
-          ctx.lineTo(cx - R + ((i + 1) / peaks.length) * R * 2, cy + R * baseY - R * amp * 0.18);
-        });
-        ctx.lineTo(cx + R, cy + R); ctx.lineTo(cx - R, cy + R);
-        ctx.closePath(); ctx.fill();
-      }
-      // 霧帶
-      ctx.fillStyle = "rgba(251,245,228,0.55)";
-      ctx.beginPath(); ctx.ellipse(cx + Math.sin(t / 2400) * R * 0.12, cy + R * 0.30, R * 0.95, R * 0.13, 0, 0, Math.PI * 2); ctx.fill();
       // 地面光暈
       const ground = ctx.createRadialGradient(cx, cy + R * 0.62, 2, cx, cy + R * 0.62, R * 0.72);
-      ground.addColorStop(0, glow + "55");
+      ground.addColorStop(0, glow + "4D");
       ground.addColorStop(1, glow + "00");
       ctx.fillStyle = ground;
       ctx.beginPath(); ctx.ellipse(cx, cy + R * 0.62, R * 0.72, R * 0.24, 0, 0, Math.PI * 2); ctx.fill();
-      // 漂浮光塵
-      for (let i = 0; i < 7; i++) {
-        const px = cx + Math.sin(t / 1300 + i * 2.35) * R * (0.42 + (i % 3) * 0.17);
-        const py = cy + Math.cos(t / 1600 + i * 1.71) * R * 0.58;
-        ctx.fillStyle = i % 2 ? "rgba(255,243,200,0.85)" : glow + "AA";
-        ctx.beginPath(); ctx.arc(px, py, 1.4 + (i % 3) * 0.55, 0, Math.PI * 2); ctx.fill();
+      // 少量漂浮光塵
+      for (let i = 0; i < 4; i++) {
+        const px = cx + Math.sin(t / 1300 + i * 2.35) * R * (0.5 + (i % 2) * 0.22);
+        const py = cy + Math.cos(t / 1600 + i * 1.71) * R * 0.52;
+        ctx.fillStyle = glow + "99";
+        ctx.beginPath(); ctx.arc(px, py, 1.6 + (i % 2) * 0.7, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
-      // 圓相墨環（筆壓漸變、未閉合）+ 勢力色細環
-      ctx.lineCap = "round";
-      for (let i = 0; i < 40; i++) {
-        const a0 = -t / 9000 + (i / 40) * Math.PI * 2 * 0.88;
-        const a1 = -t / 9000 + ((i + 1) / 40) * Math.PI * 2 * 0.88;
-        const press = Math.sin((i / 40) * Math.PI);
-        ctx.strokeStyle = `rgba(43,38,32,${0.28 + press * 0.55})`;
-        ctx.lineWidth = 1 + press * 3.4;
-        ctx.beginPath(); ctx.arc(cx, cy, R - 2.4, a0, a1); ctx.stroke();
-      }
-      ctx.strokeStyle = glow + "AA";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(cx, cy, R - 7.6, 0, Math.PI * 2); ctx.stroke();
-      // 姓氏朱砂印章
-      const sealS = Math.max(17, R * 0.34);
-      const sealX = cx + R * 0.60, sealY = cy + R * 0.56;
-      ctx.save();
-      ctx.translate(sealX, sealY); ctx.rotate(-0.045);
-      ctx.fillStyle = "#B03A2E";
-      ctx.beginPath(); ctx.roundRect(-sealS / 2, -sealS / 2, sealS, sealS, 3.5); ctx.fill();
-      ctx.strokeStyle = "rgba(251,243,224,0.7)"; ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.roundRect(-sealS / 2 + 2.2, -sealS / 2 + 2.2, sealS - 4.4, sealS - 4.4, 2.4); ctx.stroke();
-      ctx.fillStyle = "#FBF3E0";
-      ctx.font = `${Math.round(sealS * 0.72)}px "Ma Shan Zheng", "Noto Serif TC", serif`;
+      // 圓盤邊環
+      ctx.strokeStyle = hero.colors.robe + "B3";
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cy, R - 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(cx, cy, R - 5.4, 0, Math.PI * 2); ctx.stroke();
+      // 姓氏圓徽
+      const badgeR = Math.max(10, R * 0.20);
+      const badgeX = cx + R * 0.62, badgeY = cy + R * 0.60;
+      ctx.beginPath(); ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+      ctx.fillStyle = hero.colors.accent; ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `900 ${Math.round(badgeR * 1.05)}px "Zen Maru Gothic", "Noto Sans TC", sans-serif`;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(hero.name.slice(0, 1), 0, 1.5);
-      ctx.restore();
+      ctx.fillText(hero.name.slice(0, 1), badgeX, badgeY + 1);
       // 武將本體（定期揮武姿勢）
       const cycle = (t % 3400) / 3400;
       const attack = cycle < 0.16 ? 1 - cycle / 0.16 : 0;
@@ -160,170 +132,88 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // 天空
+      // 清爽天空 + 柔和太陽 + 兩朵雲
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      if (fortress) { sky.addColorStop(0, "#EFE0C4"); sky.addColorStop(0.55, "#F3E7CE"); sky.addColorStop(1, "#E9D9B8"); }
-      else { sky.addColorStop(0, "#F3EAD2"); sky.addColorStop(0.55, "#F7EFDA"); sky.addColorStop(1, "#EFE3C6"); }
+      if (fortress) { sky.addColorStop(0, "#F4E7CE"); sky.addColorStop(1, "#FAF3E2"); }
+      else { sky.addColorStop(0, "#DCEBF2"); sky.addColorStop(1, "#F2F4E4"); }
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-      // 太陽 + 光暈
-      const sunX = fortress ? W * 0.80 : W * 0.16, sunY = 27;
-      const sunG = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, 40);
-      sunG.addColorStop(0, "rgba(176,58,46,0.30)");
-      sunG.addColorStop(1, "rgba(176,58,46,0)");
-      ctx.fillStyle = sunG; ctx.beginPath(); ctx.arc(sunX, sunY, 40, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#B03A2E"; ctx.beginPath(); ctx.arc(sunX, sunY, 12.5, 0, Math.PI * 2); ctx.fill();
-      // 雲
-      ctx.fillStyle = "rgba(251,245,228,0.85)";
-      for (let i = 0; i < 3; i++) {
-        const cx = ((i * 137 + t / (46 + i * 13)) % (W + 110)) - 55;
-        const cy = 18 + i * 13;
+      const sunX = fortress ? W * 0.82 : W * 0.15;
+      ctx.fillStyle = "#F2C84B";
+      ctx.beginPath(); ctx.arc(sunX, 26, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      for (let i = 0; i < 2; i++) {
+        const cx = ((i * 190 + t / (60 + i * 18)) % (W + 120)) - 60;
+        const cy = 20 + i * 16;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, 27, 9.5, 0, 0, Math.PI * 2);
-        ctx.ellipse(cx - 17, cy + 3.5, 18, 7.5, 0, 0, Math.PI * 2);
-        ctx.ellipse(cx + 18, cy + 3, 19, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, 26, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx - 16, cy + 3, 17, 7, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + 17, cy + 3, 18, 7.5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      // 遠山
-      ctx.fillStyle = fortress ? "rgba(104,88,70,0.42)" : "rgba(84,106,92,0.40)";
-      ctx.beginPath();
-      ctx.moveTo(0, 78);
-      ctx.lineTo(52, 42); ctx.lineTo(104, 72); ctx.lineTo(158, 36);
-      ctx.lineTo(216, 70); ctx.lineTo(272, 44); ctx.lineTo(W, 74);
-      ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = fortress ? "rgba(80,66,52,0.48)" : "rgba(62,84,70,0.48)";
-      ctx.beginPath();
-      ctx.moveTo(0, 92); ctx.lineTo(78, 58); ctx.lineTo(150, 88); ctx.lineTo(232, 54); ctx.lineTo(W, 90);
-      ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      // 地面
-      const ground = ctx.createLinearGradient(0, 78, 0, H);
+      // 乾淨地面 + 一條淡路
+      const ground = ctx.createLinearGradient(0, 80, 0, H);
       ground.addColorStop(0, map.ground); ground.addColorStop(1, map.ground2);
       ctx.fillStyle = ground;
       ctx.beginPath();
       ctx.moveTo(0, 88);
-      ctx.quadraticCurveTo(W * 0.32, 76, W * 0.58, 86);
-      ctx.quadraticCurveTo(W * 0.82, 94, W, 86);
+      ctx.quadraticCurveTo(W * 0.5, 78, W, 88);
       ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      // 道路
-      ctx.fillStyle = (map.path ?? "#CBB98F") + "D9";
+      ctx.fillStyle = (map.path ?? "#E7DCC0") + "CC";
       ctx.beginPath();
-      ctx.moveTo(W * 0.44, 84); ctx.lineTo(W * 0.56, 84); ctx.lineTo(W * 0.70, H); ctx.lineTo(W * 0.30, H);
+      ctx.moveTo(W * 0.45, 84); ctx.lineTo(W * 0.55, 84); ctx.lineTo(W * 0.68, H); ctx.lineTo(W * 0.32, H);
       ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = "rgba(150,128,92,0.45)"; ctx.lineWidth = 2; ctx.setLineDash([7, 7]);
-      ctx.beginPath(); ctx.moveTo(W * 0.50, 86); ctx.lineTo(W * 0.50, H); ctx.stroke();
-      ctx.setLineDash([]);
       const flag = (fx: number, fy: number, col: string, ch: string, scale = 1) => {
-        ctx.strokeStyle = "#6E5640"; ctx.lineWidth = 3 * scale; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 44 * scale); ctx.stroke();
-        const wave = Math.sin(t / 260 + fx) * 2.4 * scale;
+        ctx.strokeStyle = "#8A6B52"; ctx.lineWidth = 3 * scale; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 42 * scale); ctx.stroke();
+        const wave = Math.sin(t / 260 + fx) * 2.2 * scale;
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(fx + 1.5, fy - 43 * scale);
-        ctx.quadraticCurveTo(fx + 15 * scale, fy - 42 * scale + wave, fx + 27 * scale, fy - 37 * scale + wave);
-        ctx.quadraticCurveTo(fx + 15 * scale, fy - 34 * scale, fx + 1.5, fy - 33 * scale);
+        ctx.moveTo(fx + 1.5, fy - 41 * scale);
+        ctx.quadraticCurveTo(fx + 14 * scale, fy - 40 * scale + wave, fx + 26 * scale, fy - 35.5 * scale + wave);
+        ctx.quadraticCurveTo(fx + 14 * scale, fy - 32.5 * scale, fx + 1.5, fy - 31.5 * scale);
         ctx.closePath(); ctx.fill();
-        ctx.fillStyle = "rgba(255,246,224,0.95)";
+        ctx.fillStyle = "rgba(255,255,255,0.96)";
         ctx.font = `900 ${Math.round(11 * scale)}px "Zen Maru Gothic", sans-serif`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(ch, fx + 12.5 * scale, fy - 38 * scale + wave * 0.55);
+        ctx.fillText(ch, fx + 12 * scale, fy - 36.5 * scale + wave * 0.55);
       };
       if (!fortress) {
-        // 營帳
-        for (const [tx, ts] of [[66, 1], [262, 0.82]] as const) {
-          const ty = 112;
-          ctx.fillStyle = "#F2E6CC";
-          ctx.beginPath(); ctx.moveTo(tx - 30 * ts, ty); ctx.lineTo(tx, ty - 34 * ts); ctx.lineTo(tx + 30 * ts, ty); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = "#D8C49E";
-          ctx.beginPath(); ctx.moveTo(tx, ty - 34 * ts); ctx.lineTo(tx + 30 * ts, ty); ctx.lineTo(tx, ty); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = "#8A6544";
-          ctx.beginPath(); ctx.moveTo(tx - 8 * ts, ty); ctx.lineTo(tx, ty - 15 * ts); ctx.lineTo(tx + 8 * ts, ty); ctx.closePath(); ctx.fill();
-          flag(tx, ty - 30 * ts, map.accent ?? "#E8C84A", "黃", 0.72 * ts);
-        }
-        // 樹
-        for (const [tx, ts] of [[128, 1], [306, 0.86], [24, 0.78]] as const) {
-          const ty = 116;
-          ctx.fillStyle = "#7A5A3E"; ctx.fillRect(tx - 3.4 * ts, ty - 24 * ts, 6.8 * ts, 24 * ts);
-          const sway = Math.sin(t / 700 + tx) * 1.4;
-          for (const [bx, by, br, col] of [[0, -42, 22, "#6E8A6A"], [-15, -32, 15, "#86A37E"], [15, -33, 16, "#75926E"]] as const) {
+        // 一頂營帳 + 兩棵樹 + 一面旗（物件減量）
+        const tx = 74, ty = 114;
+        ctx.fillStyle = "#FBF3E0";
+        ctx.beginPath(); ctx.moveTo(tx - 30, ty); ctx.lineTo(tx, ty - 34); ctx.lineTo(tx + 30, ty); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#E4D2AE";
+        ctx.beginPath(); ctx.moveTo(tx, ty - 34); ctx.lineTo(tx + 30, ty); ctx.lineTo(tx, ty); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#8A6544";
+        ctx.beginPath(); ctx.moveTo(tx - 8, ty); ctx.lineTo(tx, ty - 15); ctx.lineTo(tx + 8, ty); ctx.closePath(); ctx.fill();
+        flag(tx, ty - 30, map.accent ?? "#D9A441", "黃", 0.72);
+        for (const [gx, gs] of [[150, 1], [288, 0.85]] as const) {
+          const gy = 116;
+          ctx.fillStyle = "#8A6B52"; ctx.fillRect(gx - 3.2 * gs, gy - 22 * gs, 6.4 * gs, 22 * gs);
+          const sway = Math.sin(t / 700 + gx) * 1.3;
+          for (const [bx, by, br, col] of [[0, -40, 21, "#7E9A7A"], [-14, -30, 14, "#93B08C"], [14, -31, 15, "#86A37E"]] as const) {
             ctx.fillStyle = col;
-            ctx.beginPath(); ctx.arc(tx + bx * ts + sway, ty + by * ts, br * ts, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(gx + bx * gs + sway, gy + by * gs, br * gs, 0, Math.PI * 2); ctx.fill();
           }
-          ctx.fillStyle = "rgba(240,238,214,0.5)";
-          ctx.beginPath(); ctx.ellipse(tx - 7 * ts + sway, ty - 50 * ts, 9 * ts, 5 * ts, -0.5, 0, Math.PI * 2); ctx.fill();
         }
-        flag(196, 116, map.accent ?? "#E8C84A", "黃", 1.05);
+        flag(216, 116, map.accent ?? "#D9A441", "黃", 1.02);
       } else {
-        // 城牆 + 塔樓
-        const wallY = 112;
-        const wallG = ctx.createLinearGradient(0, 58, 0, wallY);
-        wallG.addColorStop(0, "#C4B294"); wallG.addColorStop(1, "#7E6E56");
-        ctx.fillStyle = wallG;
-        ctx.fillRect(18, 72, W - 36, wallY - 72);
-        ctx.strokeStyle = "rgba(110,94,72,0.45)"; ctx.lineWidth = 1.6;
-        for (let row = 0; row < 3; row++) {
-          ctx.beginPath(); ctx.moveTo(18, 84 + row * 11); ctx.lineTo(W - 18, 84 + row * 11); ctx.stroke();
+        // 簡潔城牆 + 城門 + 兩面旗
+        const wallY = 114;
+        ctx.fillStyle = "#C9B896";
+        ctx.fillRect(34, 74, W - 68, wallY - 74);
+        for (let i = 0; i < 9; i++) {
+          ctx.fillStyle = "#DCC9A6";
+          ctx.beginPath(); ctx.roundRect(40 + i * 30, 61, 17, 14, 2.5); ctx.fill();
         }
-        for (let i = 0; i < 11; i++) {
-          ctx.fillStyle = "#D8C6A4";
-          ctx.beginPath(); ctx.roundRect(22 + i * 27.5, 59, 16, 14, 2.5); ctx.fill();
-          ctx.strokeStyle = "rgba(100,84,62,0.5)"; ctx.lineWidth = 1.2; ctx.stroke();
-        }
-        ctx.fillStyle = "#B8A88F"; ctx.fillRect(16, 71, W - 32, 4.5);
-        // 城門
-        const gateG = ctx.createLinearGradient(0, 82, 0, wallY);
-        gateG.addColorStop(0, "#6E5640"); gateG.addColorStop(1, "#46362A");
-        ctx.fillStyle = gateG;
+        ctx.fillStyle = "#B8A88F"; ctx.fillRect(32, 73, W - 64, 4.5);
+        ctx.fillStyle = "#6E5640";
         ctx.beginPath();
-        ctx.moveTo(W / 2 - 21, wallY); ctx.lineTo(W / 2 - 21, 94);
-        ctx.quadraticCurveTo(W / 2, 78, W / 2 + 21, 94);
-        ctx.lineTo(W / 2 + 21, wallY); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = "rgba(60,44,32,0.65)"; ctx.lineWidth = 2; ctx.stroke();
-        ctx.strokeStyle = "rgba(217,164,65,0.8)"; ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.moveTo(W / 2, 84); ctx.lineTo(W / 2, wallY); ctx.stroke();
-        // 塔樓
-        for (const tx of [52, W - 52]) {
-          ctx.fillStyle = wallG;
-          ctx.beginPath();
-          ctx.moveTo(tx - 23, wallY); ctx.lineTo(tx - 19, 48); ctx.lineTo(tx + 19, 48); ctx.lineTo(tx + 23, wallY);
-          ctx.closePath(); ctx.fill();
-          ctx.strokeStyle = "rgba(100,84,62,0.5)"; ctx.lineWidth = 1.4; ctx.stroke();
-          for (let i = 0; i < 3; i++) {
-            ctx.fillStyle = "#D8C6A4";
-            ctx.beginPath(); ctx.roundRect(tx - 20 + i * 14.5, 36, 10.5, 12.5, 2); ctx.fill(); ctx.stroke();
-          }
-          ctx.fillStyle = "#FFE8B8";
-          ctx.beginPath(); ctx.roundRect(tx - 4.5, 60, 9, 15, 4.5); ctx.fill();
-          flag(tx, 48, "#B03A2E", "虎", 0.92);
-        }
-        flag(W / 2 - 58, 76, "#B03A2E", "董", 0.95);
-        flag(W / 2 + 58, 76, "#B03A2E", "董", 0.95);
-        // 火盆光點
-        for (const fx of [104, W - 104]) {
-          const flick = Math.sin(t / 110 + fx) * 1.6;
-          const g = ctx.createRadialGradient(fx, 104, 1, fx, 104, 24);
-          g.addColorStop(0, "rgba(248,190,100,0.75)"); g.addColorStop(1, "rgba(248,190,100,0)");
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, 104, 24, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#F28C4B";
-          ctx.beginPath(); ctx.ellipse(fx, 101 - flick * 0.4, 5.2, 8.5 + flick, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#F8D98C";
-          ctx.beginPath(); ctx.ellipse(fx, 103, 2.8, 4.8, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#5C4F38";
-          ctx.beginPath(); ctx.moveTo(fx - 9, 107); ctx.lineTo(fx + 9, 107); ctx.lineTo(fx + 5.5, 114); ctx.lineTo(fx - 5.5, 114); ctx.closePath(); ctx.fill();
-        }
-      }
-      // 前景草葉 / 碎石
-      for (let i = 0; i < 16; i++) {
-        const gx = (i * 47 + 18) % W;
-        const gy = 118 + ((i * 29) % 11);
-        if (fortress) {
-          ctx.fillStyle = "rgba(138,122,95,0.65)";
-          ctx.beginPath(); ctx.ellipse(gx, gy, 4.6, 2.7, i * 0.4, 0, Math.PI * 2); ctx.fill();
-        } else {
-          ctx.strokeStyle = "rgba(110,148,96,0.8)"; ctx.lineWidth = 2; ctx.lineCap = "round";
-          const sway = Math.sin(t / 420 + i * 1.7) * 1.8;
-          ctx.beginPath(); ctx.moveTo(gx, gy);
-          ctx.quadraticCurveTo(gx + sway, gy - 6, gx + sway * 1.6, gy - 10);
-          ctx.stroke();
-        }
+        ctx.moveTo(W / 2 - 20, wallY); ctx.lineTo(W / 2 - 20, 95);
+        ctx.quadraticCurveTo(W / 2, 80, W / 2 + 20, 95);
+        ctx.lineTo(W / 2 + 20, wallY); ctx.closePath(); ctx.fill();
+        flag(W / 2 - 66, 78, "#C65D4E", "董", 0.95);
+        flag(W / 2 + 66, 78, "#C65D4E", "虎", 0.95);
       }
     };
     raf = requestAnimationFrame(draw);
@@ -503,12 +393,10 @@ export function App() {
           </button>
         </div>
 
-        <h1 className="anim-title font-brush mt-4 text-center text-[52px] leading-tight text-[var(--ink)]" style={{ textShadow: "0 2px 0 rgba(251,245,228,0.65), 0 5px 14px rgba(90,76,52,0.28)" }}>
-          三國倖存者
-          <span className="seal ml-3 align-middle text-[19px]" style={{ width: 46, height: 46 }} aria-hidden="true">水墨<br />戰記</span>
+        <h1 className="anim-title mt-4 text-center text-5xl font-black leading-tight text-[var(--text)]">
+          ⚔️ 三國倖存者
         </h1>
-        <div className="ink-divider mx-auto mt-2 max-w-sm" aria-hidden="true" />
-        <p className="font-serif-tc mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！</p>
+        <p className="mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！</p>
 
         {notice && (
           <div role="status" className="anim-pop mt-3 rounded-2xl bg-[#FFF3D6] px-4 py-3 text-center font-bold text-[#7A5A14] ring-1 ring-[#E8D9A8]">
@@ -520,7 +408,7 @@ export function App() {
 
         {tab === "battle" && (
           <>
-            <h2 className="mb-2 mt-6 font-serif-tc text-2xl font-black">🎭 選擇武將</h2>
+            <h2 className="mb-2 mt-6 text-2xl font-black">🎭 選擇武將</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {HEROES.map((h) => {
                 const unlocked = profile.unlocked.includes(h.id);
@@ -530,8 +418,8 @@ export function App() {
                     aria-label={`選擇武將 ${h.name}${unlocked ? "" : `，尚未解鎖，${h.unlockCost} 金幣`}`}
                     className={`panel-gloss relative overflow-hidden rounded-3xl p-3 text-center ring-2 transition duration-200 ${selected ? "ring-[var(--accent)] scale-[1.025] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
                     style={{ background: `linear-gradient(168deg, ${h.colors.robe}30, var(--surface) 52%, ${h.visual?.glow ?? h.colors.accent}26)`, boxShadow: selected ? `0 14px 30px ${h.colors.robe}55, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
-                    <span className="seal absolute left-2.5 top-2.5 text-base" style={{ width: 30, height: 30, background: `linear-gradient(150deg, ${h.colors.accent}, ${h.colors.accent}CC)` }}>{h.faction}</span>
-                    {selected && <span className="seal absolute right-2.5 top-2.5 text-sm" style={{ width: 30, height: 30 }} aria-hidden="true">戰</span>}
+                    <span className="absolute left-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full text-base font-black text-white shadow ring-2 ring-white/85" style={{ background: h.colors.accent }}>{h.faction}</span>
+                    {selected && <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-sm font-black text-white shadow ring-2 ring-white/85" aria-hidden="true">戰</span>}
                     <div className="flex justify-center"><HeroPortrait hero={h} size={92} locked={!unlocked} /></div>
                     <div className="mt-1 text-xl font-black">{h.icon} {h.name}</div>
                     <div className="text-sm text-[var(--dim)]">{h.title}・{h.faction}</div>
@@ -587,7 +475,7 @@ export function App() {
               )}
             </div>
 
-            <h2 className="mb-2 mt-6 font-serif-tc text-2xl font-black">🗺️ 選擇關卡</h2>
+            <h2 className="mb-2 mt-6 text-2xl font-black">🗺️ 選擇關卡</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {MAPS.map((m) => (
                 <button key={m.id} type="button" onClick={() => { audio.init(); audio.click(); setMapId(m.id); }}
@@ -596,7 +484,7 @@ export function App() {
                   style={{ background: `linear-gradient(155deg, ${m.ground}4D, var(--surface) 62%)`, boxShadow: mapId === m.id ? `0 14px 30px ${m.ground}66, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
                   <span className="relative block overflow-hidden rounded-2xl ring-1 ring-black/10">
                     <MapPreview map={m} />
-                    {mapId === m.id && <span className="seal absolute right-2 top-2 px-2 py-1 text-sm">已選擇</span>}
+                    {mapId === m.id && <span className="absolute right-2 top-2 rounded-full bg-[var(--accent)] px-2.5 py-1 text-sm font-black text-white shadow ring-2 ring-white/85">✓ 已選擇</span>}
                   </span>
                   <div className="px-1 pb-1 pt-2.5">
                     <div className="text-2xl font-black">{m.icon} {m.name}</div>
@@ -609,7 +497,7 @@ export function App() {
 
             <button type="button" disabled={!heroUnlocked}
               onClick={() => { audio.init(); audio.click(); setInGame(true); }}
-              className="btn-gloss start-glow font-serif-tc mt-6 w-full rounded-3xl bg-gradient-to-b from-[#C8503F] via-[var(--accent)] to-[#8C2E22] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
+              className="btn-gloss start-glow mt-6 w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
               {heroUnlocked ? `⚔️ ${hero.name} 出陣！` : "🔒 先解鎖這位武將"}
             </button>
             <div className="panel-gloss mt-4 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
@@ -627,7 +515,7 @@ export function App() {
 
         {tab === "shop" && (
           <>
-            <h2 className="font-serif-tc mb-1 mt-6 text-2xl font-black">🏋️ 永久強化</h2>
+            <h2 className="mb-1 mt-6 text-2xl font-black">🏋️ 永久強化</h2>
             <p className="mb-3 text-[var(--dim)]">用局外金幣強化所有武將，效果永久生效。目前 🪙 {profile.coins.toLocaleString()}</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {META_UPGRADES.map((u) => {
@@ -655,7 +543,7 @@ export function App() {
 
         {tab === "achieve" && (
           <>
-            <h2 className="font-serif-tc mb-1 mt-6 text-2xl font-black">🏆 成就（{profile.achievements.length}／{ACHIEVEMENTS.length}）</h2>
+            <h2 className="mb-1 mt-6 text-2xl font-black">🏆 成就（{profile.achievements.length}／{ACHIEVEMENTS.length}）</h2>
             <p className="mb-3 text-[var(--dim)]">達成自動發放金幣獎勵。</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {ACHIEVEMENTS.map((a) => {
@@ -676,7 +564,7 @@ export function App() {
 
         {tab === "records" && (
           <>
-            <h2 className="font-serif-tc mb-3 mt-6 text-2xl font-black">📜 戰績紀錄</h2>
+            <h2 className="mb-3 mt-6 text-2xl font-black">📜 戰績紀錄</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 { icon: "⚔️", label: "總擊殺", value: profile.totalKills.toLocaleString() },
@@ -755,7 +643,7 @@ function GuideTab() {
   const code = "overflow-x-auto rounded-2xl bg-[#2E3833] p-4 text-sm leading-relaxed text-[#E8F0E4]";
   return (
     <div className="mt-6 space-y-4">
-      <h2 className="font-serif-tc text-2xl font-black">🧩 擴充指南</h2>
+      <h2 className="text-2xl font-black">🧩 擴充指南</h2>
       <p>本遊戲採<b>資料驅動（registry）架構</b>：核心引擎（迴圈、碰撞、生成、升級、渲染、存檔）與內容定義分離。新增角色／關卡／武器／敵人，<b>只需加一筆宣告式設定</b>，必要時再加一個行為函式，不必改引擎。完整說明也在專案根目錄 <code>EXTENDING.md</code>。</p>
 
       <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
@@ -818,7 +706,7 @@ fire_ox(e, w) {
   bossName: "丞相・曹操",
   ground: "#A8B8B2", ground2: "#99AAA2", decor: "#6E8A80",
   theme: "fortress", accent: "#F28C4B",
-  fog: "#E8DCC8", path: "#9A8B72" }
+  path: "#E7DCC0" }
   // theme 裝飾組：field 原野 / fortress 要塞
 // TIMELINE 每分鐘一筆：
 // { spawnPerSec: 3.2, hpMul: 4.5, event: "elite" }
@@ -989,7 +877,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
   };
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#E9DFC6] text-[var(--text)]" style={{ touchAction: "none" }}>
+    <div className="fixed inset-0 overflow-hidden bg-[#EAF0DE] text-[var(--text)]" style={{ touchAction: "none" }}>
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label="遊戲戰場" role="img" />
       {/* 搖桿感應層 */}
       <div className="absolute inset-0" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
@@ -1046,7 +934,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
           </div>
           {hud?.boss && (
             <div className="anim-pop mt-2">
-              <div className="font-serif-tc mx-auto w-fit rounded-full bg-gradient-to-b from-[#4A2620]/92 to-[#241F19]/88 px-4 py-0.5 text-center text-lg font-black text-[#FBF3E0] shadow-lg ring-1 ring-[#C9A227]/80" style={{ textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
+              <div className="mx-auto w-fit rounded-full bg-gradient-to-b from-[#4A2620]/92 to-[#241F19]/88 px-4 py-0.5 text-center text-lg font-black text-[#FBF3E0] shadow-lg ring-1 ring-[#C9A227]/80" style={{ textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
                 👹 {hud.boss.name}
               </div>
               <div className="bar-gloss mt-1 h-6 overflow-hidden rounded-full bg-[#2B2620]/65 shadow-inner ring-2 ring-[#B03A2E]">
@@ -1062,8 +950,8 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
       {banner && (
         <div key={banner.key} className="anim-banner pointer-events-none absolute inset-x-0 top-[24%] z-30 text-center">
           <div className="inline-block rounded-2xl bg-gradient-to-b from-[#3A332A]/95 to-[#241F19]/95 px-8 py-3.5 shadow-2xl ring-2 ring-[#C9A227]" style={{ boxShadow: "0 18px 44px rgba(35,29,24,0.45), inset 0 0 0 4px rgba(201,162,39,0.20)" }}>
-            <div className="font-brush text-4xl text-[#FBF3E0]" style={{ textShadow: "0 2px 8px rgba(0,0,0,0.55)" }}>{banner.text}</div>
-            {banner.sub && <div className="font-serif-tc font-bold text-[#E9DFC6]/90">{banner.sub}</div>}
+            <div className="font-black text-4xl text-[#FBF3E0]" style={{ textShadow: "0 2px 8px rgba(0,0,0,0.55)" }}>{banner.text}</div>
+            {banner.sub && <div className="font-bold text-[#E9DFC6]/90">{banner.sub}</div>}
           </div>
         </div>
       )}
@@ -1072,7 +960,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
       {choices && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1E1A16]/70 p-4">
           <div className="w-full max-w-2xl">
-            <h2 className="anim-pop font-brush mb-1 text-center text-5xl text-[#FBF3E0]" style={{ textShadow: "0 3px 10px rgba(0,0,0,0.6)" }}>
+            <h2 className="anim-pop font-black mb-1 text-center text-5xl text-[#FBF3E0]" style={{ textShadow: "0 3px 10px rgba(0,0,0,0.6)" }}>
               ⭐ 升級！Lv.{hud?.level}
             </h2>
             <p className="mb-4 text-center font-bold text-white/85">選擇一項強化（鍵盤 1／2／3 也可以）</p>
@@ -1084,7 +972,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
                   style={{ ["--tw-ring-color" as string]: rarityColor[c.rarity], animationDelay: `${i * 70}ms`, background: `linear-gradient(168deg, ${rarityColor[c.rarity]}2E, var(--surface) 48%, ${rarityColor[c.rarity]}1F)`, boxShadow: `0 18px 40px ${rarityColor[c.rarity]}55, 0 6px 16px rgba(0,0,0,0.28)` }}>
                   <span className="absolute inset-x-0 top-0 h-2" style={{ background: `linear-gradient(90deg, transparent, ${rarityColor[c.rarity]}, transparent)` }} aria-hidden="true" />
                   <div className="mx-auto flex h-[76px] w-[76px] items-center justify-center rounded-full text-5xl shadow-inner ring-2" style={{ background: `radial-gradient(circle at 35% 28%, #FFFDF4, ${rarityColor[c.rarity]}44 72%)`, ["--tw-ring-color" as string]: `${rarityColor[c.rarity]}88` }}>{c.icon}</div>
-                  <div className="font-serif-tc mt-1 text-2xl font-black">{c.title}</div>
+                  <div className="mt-1 text-2xl font-black">{c.title}</div>
                   <div className="mt-1 inline-block rounded-full px-2.5 py-0.5 text-sm font-black text-white" style={{ background: rarityColor[c.rarity] }}>
                     {c.rarity}・{c.tag}
                   </div>
@@ -1108,7 +996,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1E1A16]/70 p-4">
           <div className="anim-pop panel-gloss w-full max-w-sm rounded-3xl bg-[var(--surface)] p-6 text-center ring-2 ring-[#E8D9A8]">
             <div className="anim-floaty text-5xl">⏸️</div>
-            <h2 className="font-brush mt-1 text-4xl">暫停中</h2>
+            <h2 className="font-black mt-1 text-4xl">暫停中</h2>
             <p className="mt-1 text-[var(--dim)]">{hero.icon} {hero.name}・{map.icon} {map.name}・⏱️ {fmtTime(hud?.time ?? 0)}・⚔️ {hud?.kills ?? 0} 殺</p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
               {hud?.weapons.map((w, i) => (
@@ -1134,7 +1022,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
           <div className="anim-pop panel-gloss w-full max-w-md rounded-3xl p-6 text-center ring-2 ring-[#E8D9A8]"
             style={{ background: result.victory ? "linear-gradient(165deg,#FFF6DC,var(--surface) 46%,#FBEBC0)" : "linear-gradient(165deg,#F2E8E4,var(--surface) 48%,#E8DFC8)" }}>
             <div className="anim-floaty text-6xl">{result.victory ? "🏆" : "💀"}</div>
-            <h2 className="font-brush mt-1 text-5xl">{result.victory ? "大獲全勝！" : "力戰而亡"}</h2>
+            <h2 className="font-black mt-1 text-5xl">{result.victory ? "大獲全勝！" : "力戰而亡"}</h2>
             <p className="mt-1 text-[var(--dim)]">
               {hero.icon} {hero.name} 於 {map.icon} {map.name}
               {result.victory ? ` 擊敗 ${map.bossName}，名垂青史！` : " 的傳說暫告一段落…"}
@@ -1163,7 +1051,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
                 </div>
               </div>
             )}
-            <button type="button" onClick={onExit} className="btn-gloss font-serif-tc mt-5 w-full rounded-2xl bg-gradient-to-b from-[#C8503F] to-[#8C2E22] px-4 py-3.5 text-2xl font-black text-[var(--on-accent)] shadow-lg">
+            <button type="button" onClick={onExit} className="btn-gloss mt-5 w-full rounded-2xl bg-gradient-to-b from-[#D8705C] to-[#A84A3C] px-4 py-3.5 text-2xl font-black text-[var(--on-accent)] shadow-lg">
               🏠 回到主選單
             </button>
           </div>

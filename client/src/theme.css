@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+TC:wght@700;900&family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+TC:wght@500;700;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+TC:wght@500;700;900&display=swap');
 @import "tailwindcss";
 @import "tailwindcss-safe-area";
 
@@ -16,20 +16,20 @@
 
 :root {
   color-scheme: light;
-  --bg: #F1E7D0;
-  --surface: #FBF5E4;
-  --text: #2B2620;
-  --dim: #7A6E58;
-  --border: #D8C69E;
-  --accent: #B03A2E;
-  --on-accent: #FBF3E0;
+  --bg: #EEF0E6;
+  --surface: #FDFCF7;
+  --text: #33413B;
+  --dim: #72807A;
+  --border: #D9DED0;
+  --accent: #C65D4E;
+  --on-accent: #FFFFFF;
   --radius: 18px;
   --space-surface: var(--surface);
-  --space-surface-alt: #F3EAD2;
-  --ink: #2B2620;
-  --ink-soft: rgba(43, 38, 32, 0.62);
-  --cinnabar: #B03A2E;
-  --paper: #F7EFDA;
+  --space-surface-alt: #F2F3EA;
+  --ink: #33413B;
+  --ink-soft: rgba(51, 65, 59, 0.62);
+  --cinnabar: #C65D4E;
+  --paper: #FDFCF7;
   --space-muted: var(--dim);
   --space-border: var(--border);
   --space-accent: var(--accent);
@@ -37,44 +37,21 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #22262B;
-    --surface: #2E333A;
-    --text: #F0E7D2;
-    --dim: #B4A888;
-    --border: #4A4A42;
-    --accent: #C8503F;
-    --on-accent: #FFF8EC;
-    --space-surface-alt: #363C44;
-    --ink: #171A1E;
-    --ink-soft: rgba(240, 231, 210, 0.62);
-    --cinnabar: #C8503F;
-    --paper: #2E333A;
+    --bg: #212825;
+    --surface: #2C3530;
+    --text: #EDF2E8;
+    --dim: #A9B8AC;
+    --border: #46544C;
+    --accent: #D87A66;
+    --on-accent: #FFFFFF;
+    --space-surface-alt: #343F39;
+    --ink: #EDF2E8;
+    --ink-soft: rgba(237, 242, 232, 0.62);
+    --cinnabar: #D87A66;
+    --paper: #2C3530;
   }
 }
 body { font-family: var(--font-sans); }
-/* 書法標題字（標題、橫幅、印章字） */
-.font-brush { font-family: "Ma Shan Zheng", "Noto Serif TC", "Zen Maru Gothic", serif; letter-spacing: 0.04em; }
-.font-serif-tc { font-family: "Noto Serif TC", "Zen Maru Gothic", serif; }
-/* 朱砂印章 */
-.seal {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: linear-gradient(150deg, #C04434, #9C3226);
-  color: #FBF3E0; border-radius: 6px;
-  box-shadow: inset 0 0 0 2px rgba(251, 243, 224, 0.55), 0 2px 6px rgba(90, 40, 30, 0.35);
-  font-family: "Ma Shan Zheng", "Noto Serif TC", serif;
-  line-height: 1.05; text-align: center;
-  transform: rotate(-2.5deg);
-}
-/* 墨筆分隔線（中間濃、兩端飛白） */
-.ink-divider {
-  height: 5px; border-radius: 999px;
-  background: linear-gradient(90deg, transparent, rgba(43,38,32,0.16) 12%, rgba(43,38,32,0.78) 38%, rgba(43,38,32,0.92) 50%, rgba(43,38,32,0.78) 62%, rgba(43,38,32,0.16) 88%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  .ink-divider {
-    background: linear-gradient(90deg, transparent, rgba(240,231,210,0.14) 12%, rgba(240,231,210,0.66) 38%, rgba(240,231,210,0.85) 50%, rgba(240,231,210,0.66) 62%, rgba(240,231,210,0.14) 88%, transparent);
-  }
-}
 /* ---- 可攜根版面（不依賴平台 SDK styles，空間版與 Cloudflare 靜態版共用） ---- */
 html, body, [data-generated-space-root] { height: 100%; min-height: 100%; }
 body { margin: 0; }
@@ -153,23 +130,16 @@ html img, html video, html canvas { height: revert-layer; }
 .hp-low { animation: hp-pulse 0.85s ease-in-out infinite; }
 .menu-bg {
   background-image:
-    radial-gradient(120px 120px at 88% 6%, rgba(176,58,46,0.16), transparent 68%),
-    radial-gradient(640px 320px at 8% -2%, rgba(122,140,110,0.20), transparent 64%),
-    radial-gradient(720px 420px at 96% 12%, rgba(90,110,130,0.16), transparent 66%),
-    radial-gradient(820px 480px at 50% 112%, rgba(43,38,32,0.13), transparent 68%),
-    repeating-linear-gradient(0deg, rgba(122,102,72,0.028) 0 1px, transparent 1px 5px),
-    repeating-linear-gradient(90deg, rgba(122,102,72,0.022) 0 1px, transparent 1px 7px),
-    linear-gradient(180deg, rgba(255,252,240,0.5), rgba(255,252,240,0) 260px);
+    radial-gradient(560px 300px at 6% -2%, rgba(143,169,140,0.20), transparent 64%),
+    radial-gradient(640px 360px at 98% 4%, rgba(143,168,196,0.18), transparent 66%),
+    radial-gradient(720px 420px at 50% 112%, rgba(198,140,110,0.12), transparent 68%);
 }
 @media (prefers-color-scheme: dark) {
   .menu-bg {
     background-image:
-      radial-gradient(120px 120px at 88% 6%, rgba(200,80,63,0.20), transparent 68%),
-      radial-gradient(640px 320px at 8% -2%, rgba(140,160,140,0.12), transparent 64%),
-      radial-gradient(720px 420px at 96% 12%, rgba(120,140,165,0.12), transparent 66%),
-      radial-gradient(820px 480px at 50% 112%, rgba(0,0,0,0.30), transparent 68%),
-      repeating-linear-gradient(0deg, rgba(240,231,210,0.02) 0 1px, transparent 1px 5px),
-      repeating-linear-gradient(90deg, rgba(240,231,210,0.016) 0 1px, transparent 1px 7px);
+      radial-gradient(560px 300px at 6% -2%, rgba(143,169,140,0.12), transparent 64%),
+      radial-gradient(640px 360px at 98% 4%, rgba(143,168,196,0.10), transparent 66%),
+      radial-gradient(720px 420px at 50% 112%, rgba(0,0,0,0.28), transparent 68%);
   }
 }
 @media (prefers-reduced-motion: reduce) {

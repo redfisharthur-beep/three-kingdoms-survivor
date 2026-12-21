@@ -771,9 +771,11 @@ export class Engine {
   }
   private enemyShoot(e: Enemy, speed: number) {
     const a = Math.atan2(this.py - e.y, this.px - e.x) + rand(-0.06, 0.06);
+    // 出箭火花：混戰中也能注意到射手位置
+    for (let i = 0; i < 4; i++) this.spawnParticle(e.x, e.y - 8, Math.cos(a) * rand(40, 110) + rand(-26, 26), Math.sin(a) * rand(40, 110) + rand(-26, 26), 0.22, 3.2, "#FF8A3D", 0, "spark");
     this.eProjectiles.push({
       x: e.x, y: e.y - 8, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-      dmg: e.damage, radius: 7, pierce: 0, life: 3.2, kind: "arrow", color: "#8A6D4A",
+      dmg: e.damage, radius: 7, pierce: 0, life: 3.2, kind: "arrow", color: "#FF5A2A",
       knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false,
     });
   }
@@ -802,7 +804,7 @@ export class Engine {
       const base = Math.random() * TAU;
       for (let i = 0; i < n; i++) {
         const a = base + (i / n) * TAU;
-        this.eProjectiles.push({ x: e.x, y: e.y - 14, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, dmg: e.damage * 0.8, radius: 8, pierce: 0, life: 3.4, kind: "fireball", color: "#F28C4B", knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false });
+        this.eProjectiles.push({ x: e.x, y: e.y - 14, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, dmg: e.damage * 0.8, radius: 8, pierce: 0, life: 3.4, kind: "fireball", color: "#FF6A2A", knock: 0, homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set(), angle: a, spin: 0, friendly: false });
       }
       audio.explosion();
       this.rings.push({ x: e.x, y: e.y, radius: 18, maxRadius: 170, life: 0.5, color: "#F28C4B", width: 8 });
@@ -1203,7 +1205,6 @@ export class Engine {
     const sx = (x: number) => x - camX;
     const sy = (y: number) => y - camY;
     const tallDecor = this.drawGround(c, camX, camY, W, H);
-    this.drawCloudShadows(c, camX, camY, W, H);
     this.drawZones(c, sx, sy);
     this.drawTelegraphs(c, sx, sy);
     this.drawPickups(c, sx, sy, W, H);
@@ -1598,15 +1599,27 @@ export class Engine {
       if (x < -70 || y < -70 || x > W + 70 || y > H + 70) continue;
       // 運動拖尾（速度反方向漸層線）
       const sp = Math.hypot(p.vx, p.vy) || 1;
-      const tx = x - (p.vx / sp) * Math.min(52, sp * 0.075);
-      const ty = y - (p.vy / sp) * Math.min(52, sp * 0.075);
+      const hostile = !p.friendly;
+      const trailLen = hostile ? Math.min(86, sp * 0.34) : Math.min(52, sp * 0.075);
+      const tx = x - (p.vx / sp) * trailLen;
+      const ty = y - (p.vy / sp) * trailLen;
       const trailG = c.createLinearGradient(tx, ty, x, y);
       trailG.addColorStop(0, "rgba(255,255,255,0)");
-      trailG.addColorStop(1, p.color + "88");
-      c.strokeStyle = trailG;
-      c.lineWidth = p.kind === "horse" ? 9 : 5.5;
+      trailG.addColorStop(1, p.color + (hostile ? "D9" : "88"));
       c.lineCap = "round";
+      if (hostile) { // 敵方拖尾光暈（外圈柔光 + 內圈亮芯）
+        c.strokeStyle = "rgba(255,106,42,0.20)";
+        c.lineWidth = 17;
+        c.beginPath(); c.moveTo(tx, ty); c.lineTo(x, y); c.stroke();
+      }
+      c.strokeStyle = trailG;
+      c.lineWidth = hostile ? 9 : p.kind === "horse" ? 9 : 5.5;
       c.beginPath(); c.moveTo(tx, ty); c.lineTo(x, y); c.stroke();
+      if (hostile) {
+        c.strokeStyle = "rgba(255,240,214,0.85)";
+        c.lineWidth = 2.6;
+        c.beginPath(); c.moveTo(tx + (x - tx) * 0.35, ty + (y - ty) * 0.35); c.lineTo(x, y); c.stroke();
+      }
       c.save(); c.translate(x, y); c.rotate(p.angle);
       if (p.kind === "spear") {
         const glow = c.createRadialGradient(8, 0, 1, 8, 0, 30);
@@ -1628,6 +1641,36 @@ export class Engine {
           c.quadraticCurveTo(-2, i * 4.6 + Math.sin(this.time * 18 + i) * 1.6, -8, i * 5.6);
           c.stroke();
         }
+      } else if (p.kind === "arrow" && !p.friendly) {
+        // 敵方箭矢：放大 1.6 倍、朱紅亮橘 + 深色描邊 + 脈衝光暈，混戰中一眼可見
+        const pulse = 1 + Math.sin(this.time * 14 + p.x * 0.05 + p.y * 0.03) * 0.10;
+        const glow = c.createRadialGradient(0, 0, 2, 0, 0, 30 * pulse);
+        glow.addColorStop(0, "rgba(255,122,45,0.50)");
+        glow.addColorStop(0.55, "rgba(255,90,42,0.22)");
+        glow.addColorStop(1, "rgba(255,90,42,0)");
+        c.fillStyle = glow;
+        c.beginPath(); c.arc(0, 0, 30 * pulse, 0, TAU); c.fill();
+        c.scale(1.6, 1.6);
+        c.lineCap = "round"; c.lineJoin = "round";
+        // 箭桿：深描邊 → 朱紅芯 → 白高光
+        c.strokeStyle = "#7A1E0E"; c.lineWidth = 6.4;
+        c.beginPath(); c.moveTo(-13, 0); c.lineTo(10, 0); c.stroke();
+        c.strokeStyle = "#FF5A2A"; c.lineWidth = 3.9;
+        c.beginPath(); c.moveTo(-13, 0); c.lineTo(10, 0); c.stroke();
+        c.strokeStyle = "rgba(255,240,214,0.95)"; c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(-12, -1.2); c.lineTo(9, -1.2); c.stroke();
+        // 箭鏃：亮黃白 + 深描邊
+        const tipG = c.createLinearGradient(8, 0, 20, 0);
+        tipG.addColorStop(0, "#FFD23D"); tipG.addColorStop(1, "#FFF6D6");
+        c.fillStyle = tipG;
+        c.beginPath(); c.moveTo(20.5, 0); c.lineTo(8.5, -5.4); c.lineTo(11, 0); c.lineTo(8.5, 5.4); c.closePath(); c.fill();
+        c.strokeStyle = "#7A1E0E"; c.lineWidth = 1.7; c.stroke();
+        // 箭羽：鮮紅大羽 + 描邊
+        c.fillStyle = "#E83A1E";
+        c.beginPath(); c.moveTo(-11.5, 0); c.lineTo(-20, -7); c.lineTo(-16.8, 0); c.lineTo(-20, 7); c.closePath(); c.fill();
+        c.strokeStyle = "#7A1E0E"; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = "rgba(255,214,170,0.9)";
+        c.beginPath(); c.moveTo(-11.5, 0); c.lineTo(-18.6, -4.8); c.lineTo(-16.2, 0); c.closePath(); c.fill();
       } else if (p.kind === "arrow") {
         c.strokeStyle = "#8A6D4A"; c.lineWidth = 3.4; c.lineCap = "round";
         c.beginPath(); c.moveTo(-12, 0); c.lineTo(9, 0); c.stroke();
@@ -1637,7 +1680,7 @@ export class Engine {
         tipG.addColorStop(0, "#C9D4DC"); tipG.addColorStop(1, "#FFFFFF");
         c.fillStyle = tipG;
         c.beginPath(); c.moveTo(17.5, 0); c.lineTo(7.5, -4); c.lineTo(9.5, 0); c.lineTo(7.5, 4); c.closePath(); c.fill();
-        c.fillStyle = p.friendly ? "#7FB88E" : "#C65D4E";
+        c.fillStyle = "#7FB88E";
         c.beginPath(); c.moveTo(-11, 0); c.lineTo(-17.5, -5.2); c.lineTo(-15, 0); c.lineTo(-17.5, 5.2); c.closePath(); c.fill();
         c.fillStyle = "rgba(255,255,255,0.65)";
         c.beginPath(); c.moveTo(-11, 0); c.lineTo(-16.5, -3.6); c.lineTo(-14.6, 0); c.closePath(); c.fill();
@@ -1685,6 +1728,16 @@ export class Engine {
         c.fillStyle = "rgba(255,246,214,0.95)";
         c.beginPath(); c.arc(12.5, -12.5, 2.1, 0, TAU); c.fill();
       } else if (p.kind === "fireball") {
+        // Boss 萬箭齊發火球：放大 + 紅色光暈圈，同樣一眼可見
+        const pulse = 1 + Math.sin(this.time * 12 + p.x * 0.06) * 0.10;
+        const halo = c.createRadialGradient(0, 0, 2, 0, 0, 34 * pulse);
+        halo.addColorStop(0, "rgba(255,106,42,0.45)");
+        halo.addColorStop(1, "rgba(255,106,42,0)");
+        c.fillStyle = halo;
+        c.beginPath(); c.arc(0, 0, 34 * pulse, 0, TAU); c.fill();
+        c.strokeStyle = "rgba(232,58,30,0.75)"; c.lineWidth = 2.6;
+        c.beginPath(); c.arc(0, 0, 19 * pulse, 0, TAU); c.stroke();
+        c.scale(1.38, 1.38);
         const flick = Math.sin(this.time * 22 + p.x * 0.1) * 2.2;
         const flame = c.createRadialGradient(3, 0, 1, 0, 0, 17 + flick);
         flame.addColorStop(0, "#FFF3D6"); flame.addColorStop(0.38, "#F8C86A");
@@ -1969,7 +2022,7 @@ export class Engine {
       const crit = t.text.endsWith("!");
       const pop = 1 + Math.max(0, t.life - 0.52) * (crit ? 1.5 : 1.05);
       c.globalAlpha = Math.min(1, t.life * 2.8);
-      c.font = `900 ${Math.round(t.size * pop)}px "Noto Serif TC", "Zen Maru Gothic", serif`;
+      c.font = `900 ${Math.round(t.size * pop)}px "Zen Maru Gothic", "Noto Sans TC", sans-serif`;
       c.strokeStyle = crit ? "rgba(122,66,20,0.88)" : "rgba(51,65,59,0.78)";
       c.lineWidth = crit ? 5 : 3.8;
       c.lineJoin = "round";
@@ -2084,97 +2137,8 @@ export class Engine {
     }
   }
 
-  private drawCloudShadows(c: CanvasRenderingContext2D, camX: number, camY: number, W: number, H: number) {
-    if (this.quality === 2) return; // 低畫質省略全螢幕氛圍層
-    // 遠景層次：緩慢漂移的雲影（視差）+ 霧帶
-    const parX = camX * 0.32, parY = camY * 0.32;
-    for (let i = 0; i < (this.quality === 1 ? 3 : 5); i++) {
-      const seedX = hash2(i * 37, 11), seedY = hash2(i * 53, 23);
-      const spanX = W + 560, spanY = H + 420;
-      let x = (seedX * spanX - (parX % spanX) + this.time * (7 + i * 2.2)) % spanX;
-      if (x < 0) x += spanX;
-      x -= 280;
-      let y = (seedY * spanY - (parY % spanY)) % spanY;
-      if (y < 0) y += spanY;
-      y -= 210;
-      const rx = 190 + seedX * 190, ry = rx * 0.34;
-      const g = c.createRadialGradient(x, y, 8, x, y, rx);
-      g.addColorStop(0, "rgba(64,72,84,0.14)");
-      g.addColorStop(0.68, "rgba(64,72,84,0.07)");
-      g.addColorStop(1, "rgba(64,72,84,0)");
-      c.save(); c.translate(x, y); c.scale(1, ry / rx); c.translate(-x, -y);
-      c.fillStyle = g; c.beginPath(); c.arc(x, y, rx, 0, TAU); c.fill();
-      c.restore();
-    }
-  }
-
   private drawAtmosphere(c: CanvasRenderingContext2D, W: number, H: number) {
-    // 依戰局時間的色調：晨光 → 日間 → 黃昏 → 決戰夜色
-    const min = this.time / 60;
-    const stops: [number, [number, number, number], number][] = [
-      [0, [248, 220, 170], 0.12],
-      [3.5, [250, 242, 218], 0.04],
-      [8, [242, 205, 155], 0.09],
-      [11.5, [205, 120, 92], 0.15],
-      [13.5, [88, 92, 122], 0.19],
-      [15, [52, 58, 84], 0.24],
-    ];
-    let col = stops[stops.length - 1]![1], alpha = stops[stops.length - 1]![2];
-    for (let i = 0; i < stops.length - 1; i++) {
-      const [t0, c0, a0] = stops[i]!;
-      const [t1, c1, a1] = stops[i + 1]!;
-      if (min >= t0 && min <= t1) {
-        const t = (min - t0) / Math.max(0.001, t1 - t0);
-        col = [0, 1, 2].map((k) => Math.round(c0[k]! + (c1[k]! - c0[k]!) * t)) as [number, number, number];
-        alpha = a0 + (a1 - a0) * t;
-        break;
-      }
-    }
-    if (min < stops[0]![0]) { col = stops[0]![1]; alpha = stops[0]![2]; }
-    const grade = c.createLinearGradient(0, 0, W * 0.35, H);
-    grade.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${alpha})`);
-    grade.addColorStop(0.55, `rgba(${col[0]},${col[1]},${col[2]},${alpha * 0.42})`);
-    grade.addColorStop(1, `rgba(${Math.round(col[0] * 0.72)},${Math.round(col[1] * 0.72)},${Math.round(col[2] * 0.82)},${alpha * 0.72})`);
-    c.fillStyle = grade;
-    c.fillRect(0, 0, W, H);
-    // Boss 在場：壓暗 + 紅色邊暈
-    if (this.boss && !this.boss.dead) {
-      const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.30, W / 2, H / 2, Math.max(W, H) * 0.74);
-      g.addColorStop(0, "rgba(60,36,52,0)");
-      g.addColorStop(1, `rgba(84,34,44,${0.24 + Math.sin(this.time * 2.6) * 0.045})`);
-      c.fillStyle = g; c.fillRect(0, 0, W, H);
-    }
-    // 斜射光束（晨昏感，低畫質省略）
-    if (this.quality < 2) {
-    c.save();
-    c.globalAlpha = 0.05 + Math.sin(this.time * 0.35) * 0.014;
-    c.fillStyle = "#FFF3D6";
-    for (let i = 0; i < 3; i++) {
-      const bx = W * (0.16 + i * 0.34) + Math.sin(this.time * 0.22 + i * 2.1) * 26;
-      c.beginPath();
-      c.moveTo(bx, -30); c.lineTo(bx + 86, -30); c.lineTo(bx - H * 0.34, H + 30); c.lineTo(bx - H * 0.34 - 130, H + 30);
-      c.closePath(); c.fill();
-    }
-    c.restore();
-    }
-    // 霧帶（低畫質省略、中畫質減半）
-    const fogCol = this.map.fog ?? "#EAF2DC";
-    for (let i = 0; i < [4, 2, 0][this.quality]!; i++) {
-      const fy = ((hash2(i * 43, 7) * (H + 260) + this.time * (5 + i * 2.4)) % (H + 260)) - 130;
-      const fx = W / 2 + Math.sin(this.time * 0.18 + i * 1.9) * W * 0.16;
-      const rx = W * (0.42 + hash2(i * 29, 3) * 0.3);
-      const g = c.createRadialGradient(fx, fy, 8, fx, fy, rx);
-      g.addColorStop(0, fogCol + "2E");
-      g.addColorStop(1, fogCol + "00");
-      c.save(); c.translate(fx, fy); c.scale(1, 0.20); c.translate(-fx, -fy);
-      c.fillStyle = g; c.beginPath(); c.arc(fx, fy, rx, 0, TAU); c.fill();
-      c.restore();
-    }
-    // 常駐暗角
-    const vigBase = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.78);
-    vigBase.addColorStop(0, "rgba(35,29,24,0)");
-    vigBase.addColorStop(1, "rgba(35,29,24,0.24)");
-    c.fillStyle = vigBase; c.fillRect(0, 0, W, H);
+    // 場景清爽化：不再疊色調/霧氣/光束/暗角，只保留玩法回饋
     // 受傷 / 低血量暈影
     const lowHp = this.hp < this.maxHp * 0.3 && !this.over;
     const vig = Math.max(this.hurtFlash * 0.42, lowHp ? 0.26 + Math.sin(this.time * 5) * 0.09 : 0);
@@ -2192,7 +2156,7 @@ export class Engine {
         c.fillStyle = "rgba(28,30,34,0.92)";
         c.fillRect(0, 0, W, barH);
         c.fillRect(0, H - barH, W, barH);
-        c.fillStyle = "rgba(176,58,46,0.9)";
+        c.fillStyle = "rgba(198,93,78,0.9)";
         c.fillRect(0, barH - 2, W, 2);
         c.fillRect(0, H - barH, W, 2);
       }
@@ -2211,7 +2175,7 @@ export class Engine {
     c.fillStyle = base;
     c.fillRect(0, 0, W, H);
     // 大面積色斑（草地深淺 / 土色變化）
-    const patch = [300, 360, 460][this.quality]!;
+    const patch = [460, 560, 720][this.quality]!;
     const px0 = Math.floor(camX / patch), px1 = Math.floor((camX + W) / patch);
     const py0 = Math.floor(camY / patch), py1 = Math.floor((camY + H) / patch);
     for (let gx = px0; gx <= px1; gx++) {
@@ -2222,69 +2186,30 @@ export class Engine {
         const r = 130 + h * 150;
         const g = c.createRadialGradient(cx, cy, 6, cx, cy, r);
         const col = h > 0.5 ? this.map.decor : accent;
-        g.addColorStop(0, col + (fortress ? "24" : "2B"));
+        g.addColorStop(0, col + "14");
         g.addColorStop(1, col + "00");
         c.save(); c.translate(cx, cy); c.scale(1, 0.62); c.translate(-cx, -cy);
         c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.fill();
         c.restore();
-        // 遠山淡影：大色斑內淡墨山脊皴線（留白中的山水意象，確定性、零額外狀態）
-        if (h > 0.42 && this.quality < 2) {
-          c.strokeStyle = fortress ? "rgba(90,74,56,0.20)" : "rgba(70,92,74,0.22)";
-          c.lineWidth = 2.2; c.lineCap = "round"; c.lineJoin = "round";
-          for (let ridge = 0; ridge < 2; ridge++) {
-            const baseY = cy + ridge * 26 - 8;
-            const amp = 34 - ridge * 10;
-            c.beginPath();
-            c.moveTo(cx - r * 0.72, baseY);
-            for (let i = 1; i <= 5; i++) {
-              const fx = cx - r * 0.72 + (i / 5) * r * 1.44;
-              const fy = baseY - (i % 2 === 1 ? amp * (0.55 + hash2(gx * 7 + i, gy + ridge) * 0.6) : amp * 0.14);
-              c.lineTo(fx, fy);
-            }
-            c.stroke();
-          }
-        }
       }
     }
     // 道路（世界座標固定間距，捲動時形成地標感）
-    const roadGap = 864, roadW = fortress ? 118 : 104;
+    const roadGap = 1296, roadW = 84;
     const drawRoad = (vertical: boolean, at: number) => {
       const g = vertical
         ? c.createLinearGradient(at - roadW / 2, 0, at + roadW / 2, 0)
         : c.createLinearGradient(0, at - roadW / 2, 0, at + roadW / 2);
       g.addColorStop(0, pathCol + "00");
-      g.addColorStop(0.16, pathCol + "A8");
-      g.addColorStop(0.5, pathCol + "D9");
-      g.addColorStop(0.84, pathCol + "A8");
+      g.addColorStop(0.2, pathCol + "59");
+      g.addColorStop(0.5, pathCol + "80");
+      g.addColorStop(0.8, pathCol + "59");
       g.addColorStop(1, pathCol + "00");
       c.fillStyle = g;
       if (vertical) c.fillRect(at - roadW / 2, 0, roadW, H);
       else c.fillRect(0, at - roadW / 2, W, roadW);
-      // 路緣石 / 車轍
-      c.strokeStyle = fortress ? "rgba(110,94,72,0.42)" : "rgba(150,128,92,0.38)";
-      c.lineWidth = 2.4; c.setLineDash([16, 13]);
-      for (const off of [-roadW * 0.34, roadW * 0.34]) {
-        c.beginPath();
-        if (vertical) { c.moveTo(at + off, 0); c.lineTo(at + off, H); }
-        else { c.moveTo(0, at + off); c.lineTo(W, at + off); }
-        c.stroke();
-      }
-      c.setLineDash([]);
-      if (fortress) { // 石板接縫
-        c.strokeStyle = "rgba(110,94,72,0.30)"; c.lineWidth = 1.8;
-        const len = vertical ? H : W;
-        const start = vertical ? camY : camX;
-        for (let d = Math.floor(start / 64) * 64; d < start + len + 64; d += 64) {
-          const at2 = d - start;
-          c.beginPath();
-          if (vertical) { c.moveTo(at - roadW * 0.42, at2); c.lineTo(at + roadW * 0.42, at2); }
-          else { c.moveTo(at2, at - roadW * 0.42); c.lineTo(at2, at + roadW * 0.42); }
-          c.stroke();
-        }
-      }
     };
-    for (let wx = Math.floor((camX - 432) / roadGap) * roadGap + 432; wx < camX + W + roadGap; wx += roadGap) drawRoad(true, wx - camX);
-    for (let wy = Math.floor((camY - 432) / roadGap) * roadGap + 432; wy < camY + H + roadGap; wy += roadGap) drawRoad(false, wy - camY);
+    for (let wx = Math.floor((camX - 648) / roadGap) * roadGap + 648; wx < camX + W + roadGap; wx += roadGap) drawRoad(true, wx - camX);
+    for (let wy = Math.floor((camY - 648) / roadGap) * roadGap + 648; wy < camY + H + roadGap; wy += roadGap) drawRoad(false, wy - camY);
 
     const tile = 128;
     const x0 = Math.floor(camX / tile), x1 = Math.floor((camX + W) / tile);
@@ -2294,16 +2219,16 @@ export class Engine {
       for (let gy = y0; gy <= y1; gy++) {
         const x = gx * tile - camX, y = gy * tile - camY;
         if ((gx + gy) % 2 === 0) {
-          c.fillStyle = this.map.ground2 + (fortress ? "16" : "20");
+          c.fillStyle = this.map.ground2 + "12";
           c.fillRect(x, y, tile, tile);
         }
         if (fortress) {
-          c.strokeStyle = "rgba(120,102,78,0.11)"; c.lineWidth = 1.4;
+          c.strokeStyle = "rgba(120,102,78,0.05)"; c.lineWidth = 1.2;
           c.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
         }
         const h1 = hash2(gx, gy), h2 = hash2(gy * 3 + 7, gx * 5 - 2), h3 = hash2(gx - 11, gy + 23);
         // 細紋理：草葉 / 碎石 / 裂紋（確定性 hash；低畫質減少筆觸）
-        for (let i = 0; i < [9, 6, 3][this.quality]!; i++) {
+        for (let i = 0; i < [2, 1, 0][this.quality]!; i++) {
           const hx = hash2(gx * 31 + i * 7, gy * 17 - i * 3);
           const hy = hash2(gx * 13 - i * 5, gy * 29 + i * 11);
           const tx = x + 8 + hx * (tile - 16), ty = y + 8 + hy * (tile - 16);
@@ -2319,7 +2244,7 @@ export class Engine {
               c.beginPath(); c.ellipse(tx, ty, 2.4 + hx * 3.4, 1.7 + hy * 2.2, hx * 3, 0, TAU); c.fill();
             }
           } else {
-            c.strokeStyle = hx > 0.45 ? "rgba(74,102,72,0.62)" : "rgba(110,140,104,0.52)";
+            c.strokeStyle = hx > 0.45 ? "rgba(74,102,72,0.34)" : "rgba(110,140,104,0.28)";
             c.lineWidth = 1.7; c.lineCap = "round";
             const sway = Math.sin(this.time * 2.1 + gx * 1.7 + gy + i) * 1.3;
             c.beginPath(); c.moveTo(tx, ty);
@@ -2334,7 +2259,7 @@ export class Engine {
         // 小裝飾（地面層）
         const dx = x + 24 + h2 * 80, dy = y + 34 + h3 * 62;
         if (!fortress) {
-          if (h1 >= 0.30 && h1 < 0.40) { // 草叢
+          if (h1 >= 0.30 && h1 < 0.335) { // 草叢
             c.strokeStyle = this.map.decor; c.lineWidth = 2.7; c.lineCap = "round";
             for (let i = -3; i <= 3; i++) {
               const sway = Math.sin(this.time * 2.3 + gx * 2 + i * 0.9) * 2;
@@ -2348,7 +2273,7 @@ export class Engine {
               c.quadraticCurveTo(dx + i * 6, dy - 8, dx + i * 7.5, dy - 12 - (2 - Math.abs(i)) * 2);
               c.stroke();
             }
-          } else if (h1 >= 0.40 && h1 < 0.48) { // 花叢
+          } else if (h1 >= 0.335 && h1 < 0.355) { // 花叢
             for (let f = 0; f < 4; f++) {
               const fx = dx + (hash2(gx + f * 7, gy) - 0.5) * 30;
               const fy = dy + (hash2(gx, gy + f * 11) - 0.5) * 18;
@@ -2362,7 +2287,7 @@ export class Engine {
               c.fillStyle = "#E8A23E"; c.beginPath(); c.arc(fx, fy - 4, 3.1, 0, TAU); c.fill();
               c.fillStyle = "rgba(255,255,255,0.75)"; c.beginPath(); c.arc(fx - 1, fy - 5, 1.1, 0, TAU); c.fill();
             }
-          } else if (h1 >= 0.48 && h1 < 0.54) { // 水窪（反光）
+          } else if (h1 >= 0.355 && h1 < 0.367) { // 水窪（反光）
             const g = c.createRadialGradient(dx - 6, dy - 3, 2, dx, dy, 24);
             g.addColorStop(0, "rgba(220,242,248,0.72)");
             g.addColorStop(0.62, "rgba(168,212,232,0.48)");
@@ -2371,7 +2296,7 @@ export class Engine {
             c.beginPath(); c.ellipse(dx, dy, 25, 10.5, 0.12, 0, TAU); c.fill();
             c.strokeStyle = "rgba(255,255,255,0.65)"; c.lineWidth = 1.7;
             c.beginPath(); c.ellipse(dx, dy, 15 + Math.sin(this.time * 2.2 + gx) * 2.4, 5.6, 0.12, Math.PI * 1.08, Math.PI * 1.72); c.stroke();
-          } else if (h1 >= 0.54 && h1 < 0.60) { // 石頭群
+          } else if (h1 >= 0.367 && h1 < 0.38) { // 石頭群
             for (let i = 0; i < 3; i++) {
               const rx = dx + (i - 1) * 13 + hash2(gx + i, gy) * 6;
               const ry = dy + (i % 2) * 6;
@@ -2385,7 +2310,7 @@ export class Engine {
             }
           }
         } else {
-          if (h1 >= 0.30 && h1 < 0.39) { // 碎石堆
+          if (h1 >= 0.30 && h1 < 0.332) { // 碎石堆
             for (let i = 0; i < 5; i++) {
               const rx = dx + (hash2(gx + i * 9, gy) - 0.5) * 38;
               const ry = dy + (hash2(gx, gy + i * 7) - 0.5) * 20;
@@ -2400,7 +2325,7 @@ export class Engine {
               c.closePath(); c.fill();
               c.strokeStyle = "rgba(110,94,72,0.4)"; c.lineWidth = 1.1; c.stroke();
             }
-          } else if (h1 >= 0.39 && h1 < 0.46) { // 枯草
+          } else if (h1 >= 0.332 && h1 < 0.352) { // 枯草
             c.strokeStyle = "rgba(190,168,116,0.85)"; c.lineWidth = 2.2; c.lineCap = "round";
             for (let i = -3; i <= 3; i++) {
               const sway = Math.sin(this.time * 2.6 + gx + i) * 2.2;
@@ -2408,7 +2333,7 @@ export class Engine {
               c.quadraticCurveTo(dx + i * 5 + sway, dy - 9, dx + i * 7.5 + sway * 1.6, dy - 13 - (3 - Math.abs(i)) * 1.8);
               c.stroke();
             }
-          } else if (h1 >= 0.46 && h1 < 0.52) { // 地磚破損 + 青苔
+          } else if (h1 >= 0.352 && h1 < 0.368) { // 地磚破損 + 青苔
             c.fillStyle = "rgba(110,94,72,0.30)";
             c.beginPath(); c.ellipse(dx, dy, 21, 9.5, 0.2, 0, TAU); c.fill();
             c.fillStyle = "rgba(126,148,112,0.50)";
@@ -2425,18 +2350,18 @@ export class Engine {
         const sx2 = wx - camX, sy2 = wy - camY;
         const seed = h1 * 100 + h2 * 10 + h3;
         if (!fortress) {
-          if (h1 < 0.105) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.92 + h3 * 0.34 });
-          else if (h1 < 0.15) tall.push({ x: sx2, y: sy2, wy, kind: "tent", seed, scale: 0.95 + h2 * 0.22 });
-          else if (h1 < 0.19) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
-          else if (h1 < 0.225) tall.push({ x: sx2, y: sy2, wy, kind: "fence", seed, scale: 1 });
-          else if (h1 < 0.255) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
+          if (h1 < 0.030) tall.push({ x: sx2, y: sy2, wy, kind: "tree", seed, scale: 0.92 + h3 * 0.34 });
+          else if (h1 < 0.045) tall.push({ x: sx2, y: sy2, wy, kind: "tent", seed, scale: 0.95 + h2 * 0.22 });
+          else if (h1 < 0.055) tall.push({ x: sx2, y: sy2, wy, kind: "hay", seed, scale: 0.9 + h3 * 0.3 });
+          else if (h1 < 0.065) tall.push({ x: sx2, y: sy2, wy, kind: "fence", seed, scale: 1 });
+          else if (h1 < 0.072) tall.push({ x: sx2, y: sy2, wy, kind: "banner", seed, scale: 0.95 + h2 * 0.2 });
         } else {
-          if (h1 < 0.034) tall.push({ x: sx2, y: sy2, wy, kind: "wall", seed, scale: 0.95 + h3 * 0.25 });
-          else if (h1 < 0.054) tall.push({ x: sx2, y: sy2, wy, kind: "tower", seed, scale: 0.92 + h2 * 0.24 });
-          else if (h1 < 0.104) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
-          else if (h1 < 0.148) tall.push({ x: sx2, y: sy2, wy, kind: "flag", seed, scale: 0.95 + h2 * 0.2 });
-          else if (h1 < 0.19) tall.push({ x: sx2, y: sy2, wy, kind: "barrel", seed, scale: 0.92 + h3 * 0.24 });
-          else if (h1 < 0.228) tall.push({ x: sx2, y: sy2, wy, kind: "crate", seed, scale: 0.92 + h2 * 0.24 });
+          if (h1 < 0.012) tall.push({ x: sx2, y: sy2, wy, kind: "wall", seed, scale: 0.95 + h3 * 0.25 });
+          else if (h1 < 0.020) tall.push({ x: sx2, y: sy2, wy, kind: "tower", seed, scale: 0.92 + h2 * 0.24 });
+          else if (h1 < 0.035) tall.push({ x: sx2, y: sy2, wy, kind: "brazier", seed, scale: 0.95 + h3 * 0.2 });
+          else if (h1 < 0.047) tall.push({ x: sx2, y: sy2, wy, kind: "flag", seed, scale: 0.95 + h2 * 0.2 });
+          else if (h1 < 0.058) tall.push({ x: sx2, y: sy2, wy, kind: "barrel", seed, scale: 0.92 + h3 * 0.24 });
+          else if (h1 < 0.068) tall.push({ x: sx2, y: sy2, wy, kind: "crate", seed, scale: 0.92 + h2 * 0.24 });
         }
       }
     }

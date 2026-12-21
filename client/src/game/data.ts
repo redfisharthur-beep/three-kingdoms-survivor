@@ -59,11 +59,11 @@ export interface MapDef {
   id: string; name: string; icon: string; desc: string; boss: string; bossName: string;
   ground: string; ground2: string; decor: string;
   /** 場景美術註冊資料：theme 決定裝飾物件組，新增關卡可沿用 field / fortress。 */
-  theme?: "field" | "fortress"; accent?: string; fog?: string; light?: string; path?: string;
+  theme?: "field" | "fortress"; accent?: string; path?: string;
 }
 export const MAPS: MapDef[] = [
-  { id: "yellow_turban", name: "黃巾之亂", icon: "🌾", desc: "廣宗原野，黃巾賊蜂擁而至。最終 Boss：地公將軍 張寶", boss: "zhangbao", bossName: "地公將軍・張寶", ground: "#E9DFC6", ground2: "#DFD0AC", decor: "#7E9470", theme: "field", accent: "#C9A227", fog: "#F3EAD8", light: "#FFF0BE", path: "#D8C49E" },
-  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#E3D5BE", ground2: "#D2BE9C", decor: "#7A6A52", theme: "fortress", accent: "#B03A2E", fog: "#EFE3CC", light: "#FFD9A8", path: "#C4AE8A" },
+  { id: "yellow_turban", name: "黃巾之亂", icon: "🌾", desc: "廣宗原野，黃巾賊蜂擁而至。最終 Boss：地公將軍 張寶", boss: "zhangbao", bossName: "地公將軍・張寶", ground: "#EAF0DE", ground2: "#DFE9CF", decor: "#8FA98C", theme: "field", accent: "#D9A441", path: "#E7DCC0" },
+  { id: "hulao", name: "虎牢關", icon: "🏯", desc: "雄關漫道，董卓軍精銳盡出。最終 Boss：太師 董卓", boss: "dongzhuo", bossName: "太師・董卓", ground: "#EFE8D8", ground2: "#E4DAC6", decor: "#A2937A", theme: "fortress", accent: "#C65D4E", path: "#DFD0B2" },
 ];
 
 export interface MetaUpgrade { id: string; name: string; icon: string; desc: string; max: number; baseCost: number }
