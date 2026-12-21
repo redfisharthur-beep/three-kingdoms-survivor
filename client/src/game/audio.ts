@@ -9,37 +9,25 @@
 //   揮砍 swishes（artisticdude）／sword（StarNinjas）、命中 thwack（AntumDeluge）、
 //   銅鑼・爆炸・寶箱・鈴・木魚等 100 CC0 SFX（rubberduck）
 // 取樣載入失敗時自動退回 WebAudio 合成音，遊戲照常有聲。
-import bgmMenuUrl from "../assets/audio/bgm-menu.mp3";
-import bgmBattleUrl from "../assets/audio/bgm-battle.mp3";
-import bgmBattle2Url from "../assets/audio/bgm-battle2.mp3";
-import bgmBossUrl from "../assets/audio/bgm-boss.mp3";
-import sfxSlash1Url from "../assets/audio/sfx-slash1.mp3";
-import sfxSlash2Url from "../assets/audio/sfx-slash2.mp3";
-import sfxSlash3Url from "../assets/audio/sfx-slash3.mp3";
-import sfxHit1Url from "../assets/audio/sfx-hit1.mp3";
-import sfxHit2Url from "../assets/audio/sfx-hit2.mp3";
-import sfxHurtUrl from "../assets/audio/sfx-hurt.mp3";
-import sfxExplosionUrl from "../assets/audio/sfx-explosion.mp3";
-import sfxGongUrl from "../assets/audio/sfx-gong.mp3";
-import sfxChestUrl from "../assets/audio/sfx-chest.mp3";
-import sfxBellUrl from "../assets/audio/sfx-bell.mp3";
-import sfxClickUrl from "../assets/audio/sfx-click.mp3";
-import sfxCoinUrl from "../assets/audio/sfx-coin.mp3";
+// 素材 URL 來自 audio-assets.ts 註冊表；缺檔項目為 null（例如 Cloudflare
+// 版 GitHub repo 尚無 MP3 時），在此過濾掉：BGM 靜默、音效退回合成音。
+import { AUDIO_URLS } from "./audio-assets";
 
 type BgmMode = "off" | "menu" | "battle" | "boss";
+const present = (...keys: string[]): string[] =>
+  keys.map((k) => AUDIO_URLS[k]).filter((u): u is string => typeof u === "string" && u.length > 0);
 const BGM_TRACKS: Record<Exclude<BgmMode, "off">, string[]> = {
-  menu: [bgmMenuUrl],
-  battle: [bgmBattleUrl, bgmBattle2Url],
-  boss: [bgmBossUrl],
+  menu: present("bgm-menu"),
+  battle: present("bgm-battle", "bgm-battle2"),
+  boss: present("bgm-boss"),
 };
 const BGM_VOLUME: Record<Exclude<BgmMode, "off">, number> = { menu: 0.5, battle: 0.42, boss: 0.46 };
 
-const SFX_URLS: Record<string, string> = {
-  slash1: sfxSlash1Url, slash2: sfxSlash2Url, slash3: sfxSlash3Url,
-  hit1: sfxHit1Url, hit2: sfxHit2Url, hurt: sfxHurtUrl,
-  explosion: sfxExplosionUrl, gong: sfxGongUrl, chest: sfxChestUrl,
-  bell: sfxBellUrl, click: sfxClickUrl, coin: sfxCoinUrl,
-};
+const SFX_URLS: Record<string, string> = {};
+for (const name of ["slash1", "slash2", "slash3", "hit1", "hit2", "hurt", "explosion", "gong", "chest", "bell", "click", "coin"]) {
+  const url = AUDIO_URLS[`sfx-${name}`];
+  if (typeof url === "string" && url.length > 0) SFX_URLS[name] = url;
+}
 const MAX_VOICES = 14; // 同時發聲音效上限（手機保護）
 
 class GameAudio {
@@ -271,6 +259,7 @@ class GameAudio {
     if (this.bgmMode === "off" || !this.players) return;
     if (el !== this.players[this.activePlayer]) return;
     const tracks = BGM_TRACKS[this.bgmMode];
+    if (tracks.length === 0) return; // MP3 缺失：BGM 靜默
     this.bgmIndex = (this.bgmIndex + 1) % tracks.length;
     this.playTrack(tracks[this.bgmIndex]!, BGM_VOLUME[this.bgmMode], 900);
   }
@@ -315,7 +304,8 @@ class GameAudio {
       if (this.fadeTimer !== null) { clearInterval(this.fadeTimer); this.fadeTimer = null; }
       return;
     }
-    this.playTrack(BGM_TRACKS[mode][0]!, BGM_VOLUME[mode], 1100);
+    const first = BGM_TRACKS[mode][0];
+    if (first) this.playTrack(first, BGM_VOLUME[mode], 1100); // 無 MP3 時靜默，遊戲照常
   }
   startMenuBgm() { this.init(); this.setBgm("menu"); }
   startBgm() { this.init(); this.setBgm("battle"); }

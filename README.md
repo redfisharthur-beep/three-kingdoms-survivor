@@ -44,31 +44,37 @@ bun run preview:cf   # 本地預覽 http://localhost:8788（存檔走 localStora
 bun run typecheck    # TypeScript 型別檢查（client + server）
 ```
 
-> 註：`package.json` 的 `@hatch/space-sdk` 是 Muse 空間專用的 `optionalDependencies`（本機 `file:` 路徑）。在 Cloudflare／一般電腦上不存在時，npm 與 bun 都只會警告並跳過，不影響建置與遊玩。
+> 註：Muse 空間版後端用的 `@hatch/space-sdk` 是空間平台本機套件，**刻意不寫進 `package.json`**——寫成 `file:` 路徑（即使放 `optionalDependencies`）會讓 Cloudflare 的 `bun install --frozen-lockfile` 因找不到 tarball 而失敗。空間平台建置時會自行提供該 SDK；Cloudflare 版前端不依賴它，存檔走 localStorage。
 
-## ☁️ 部署到 Cloudflare Pages
+> ⚠️ `bun.lock` 必須維持 `lockfileVersion: 1`（bun 1.3.x 產生），Cloudflare 建置環境的 bun 1.3.10 無法解析 bun 1.4+ 產生的 `lockfileVersion: 2`（`error: Unknown lockfile version`）。`package.json` 的 `packageManager` 已釘 `bun@1.3.10`；若在本機用較新 bun 更新依賴，請改用 bun 1.3.10 重新產生 lockfile 再推上 GitHub。
+
+## ☁️ 部署到 Cloudflare（Workers 靜態資產）
 
 ### 方法一：連接 GitHub repo（推薦，push 自動部署）
 
 1. 把程式碼推到 GitHub repo（例如 `redfisharthur-beep/three-kingdoms-survivor`）。
-2. 登入 [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**，選擇該 repo。
+2. 登入 [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → 連接 GitHub repo。
 3. 建置設定填：
-   - **Framework preset**：`None`
    - **Build command**：`bun run build:cf`
-   - **Build output directory**：`dist`
-4. 按 **Save and Deploy**。完成後會得到 `https://three-kingdoms-survivor.pages.dev` 之類的網址；之後每次 push 到 `main` 都會自動重新部署。
+   - **Deployment command**：`npx wrangler deploy`
+   - **Root directory**：`/`
+4. 按 **Save and Deploy**；之後每次 push 到 `main` 都會自動重新部署。部署失敗修正後，在專案的 deploy 頁按 **Retry deployment** 即可。
 
-專案根目錄的 `wrangler.toml` 已宣告 `pages_build_output_dir = "dist"`，與上述設定一致。若建置環境的 Bun 版本太舊，可在 Pages 專案的 **Settings → Environment variables** 加上 `BUN_VERSION`（例如 `1.3.10`）。
+專案根目錄的 `wrangler.toml` 已用 `[assets] directory = "./dist"` 宣告靜態資產，`wrangler deploy` 會把 `bun run build:cf` 產出的 `dist/` 當網站上傳，不需要 Worker 程式碼。若改用 Cloudflare Pages，Build command 同樣填 `bun run build:cf`、Build output directory 填 `dist`。
+
+### 音樂 MP3 缺失時
+
+GitHub repo 目前沒有 `client/src/assets/audio/` 的 16 個 MP3（二進位檔無法經連結推送）。`bun run build:cf` 會自動偵測缺檔並以靜默模式建置：遊戲照常可玩、BGM 無聲、音效退回 WebAudio 合成音，建置不會失敗。把 MP3 上傳到 repo 的 `client/src/assets/audio/` 後重新部署，音樂即自動恢復。
 
 ### 方法二：本機用 Wrangler 直接部署
 
 ```bash
 bun install
 bunx wrangler login          # 第一次需登入 Cloudflare 帳號（免費）
-bun run deploy:cf            # = build:cf + wrangler pages deploy dist
+bun run deploy:cf            # = build:cf + wrangler deploy
 ```
 
-Cloudflare Pages 免費方案即可部署本遊戲，不需要付費或綁定付款方式。
+Cloudflare 免費方案即可部署本遊戲，不需要付費或綁定付款方式。
 
 ### 存檔說明（靜態版）
 

@@ -868,15 +868,15 @@ fire_ox(e, w) {
       </section>
 
       <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
-        <h3 className="text-xl font-black">☁️ Cloudflare Pages 部署</h3>
-        <p className="mb-2 text-[var(--dim)]">同一份程式碼可部署到 Cloudflare Pages（靜態版存檔走瀏覽器 localStorage）。完整步驟見專案根目錄 <code>README.md</code>，重點如下：</p>
-        <pre className={code}>{`# Cloudflare Pages 連接 GitHub repo 後設定：
-#   Build command:        bun run build:cf
-#   Build output directory: dist
+        <h3 className="text-xl font-black">☁️ Cloudflare 部署</h3>
+        <p className="mb-2 text-[var(--dim)]">同一份程式碼可部署到 Cloudflare Workers 靜態資產（靜態版存檔走瀏覽器 localStorage）。完整步驟見專案根目錄 <code>README.md</code>，重點如下：</p>
+        <pre className={code}>{`# Cloudflare 連接 GitHub repo 後設定：
+#   Build command:      bun run build:cf
+#   Deployment command: npx wrangler deploy
+#   Root directory:     /
 # 或本機直接部署：
 bun install
-bun run build:cf        # 產出 dist/
-bunx wrangler pages deploy dist`}</pre>
+bun run deploy:cf       # build:cf + wrangler deploy`}</pre>
       </section>
     </div>
   );
