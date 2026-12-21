@@ -331,13 +331,308 @@ function MapPreview({ map }: { map: (typeof MAPS)[number] }) {
   return <canvas ref={ref} style={{ width: "100%", height: 118 }} className="block rounded-2xl" aria-label={`${map.name} 場景預覽`} role="img" />;
 }
 
+
+// ---------- 分層手機介面：封面主視覺 / 步驟指示 / 選角輪播 ----------
+const APP_VERSION = "2.0";
+
+/** 封面水墨群像：遠山、紅日、戰旗與五位武將群像（沿用戰場水墨精靈）。 */
+function CoverArt() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const W = 720, H = 500;
+    const cast: { id: string; x: number; y: number; scale: number; facing: number }[] = [
+      { id: "zhugeliang", x: 118, y: 352, scale: 2.15, facing: 1 },
+      { id: "guanyu", x: 248, y: 372, scale: 2.55, facing: 1 },
+      { id: "liubei", x: 368, y: 384, scale: 2.85, facing: 1 },
+      { id: "zhangfei", x: 492, y: 372, scale: 2.55, facing: -1 },
+      { id: "zhaoyun", x: 612, y: 352, scale: 2.2, facing: -1 },
+    ];
+    const heroes = cast
+      .map((c) => ({ ...c, hero: HEROES.find((h) => h.id === c.id) }))
+      .filter((c): c is typeof c & { hero: HeroDef } => !!c.hero);
+    let raf = 0;
+    let lastDraw = 0;
+    const mountain = (base: number, peaks: [number, number][], color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, base);
+      for (const [px, py] of peaks) ctx.lineTo(px, py);
+      ctx.lineTo(W, base);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+    };
+    const draw = (t: number) => {
+      raf = requestAnimationFrame(draw);
+      if (document.hidden || t - lastDraw < 33) return;
+      lastDraw = t;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // 宣紙天空
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, "#F7EFDA");
+      sky.addColorStop(0.55, "#F3E9D2");
+      sky.addColorStop(1, "#E9E4CC");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+      // 紅日 + 光暈
+      const sun = ctx.createRadialGradient(368, 150, 8, 368, 150, 150);
+      sun.addColorStop(0, "rgba(216,96,72,0.55)");
+      sun.addColorStop(0.42, "rgba(216,96,72,0.20)");
+      sun.addColorStop(1, "rgba(216,96,72,0)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(180, 0, 380, 320);
+      ctx.fillStyle = "#C65D4E";
+      ctx.beginPath(); ctx.arc(368, 150, 56, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,244,220,0.35)";
+      ctx.beginPath(); ctx.arc(368, 150, 56, Math.PI * 0.9, Math.PI * 1.7); ctx.lineTo(368, 150); ctx.closePath(); ctx.fill();
+      // 遠山三層（水墨暈染）
+      mountain(300, [[90, 205], [190, 262], [300, 190], [420, 268], [540, 198], [650, 258]], "rgba(110,132,124,0.34)");
+      mountain(348, [[60, 268], [180, 322], [320, 252], [470, 330], [600, 262], [700, 318]], "rgba(88,112,102,0.45)");
+      // 霧帶
+      for (let i = 0; i < 3; i++) {
+        const fy = 288 + i * 34;
+        const drift = Math.sin(t / 2600 + i * 2.1) * 26;
+        const fog = ctx.createLinearGradient(0, fy - 16, 0, fy + 16);
+        fog.addColorStop(0, "rgba(253,250,240,0)");
+        fog.addColorStop(0.5, "rgba(253,250,240,0.62)");
+        fog.addColorStop(1, "rgba(253,250,240,0)");
+        ctx.fillStyle = fog;
+        ctx.beginPath();
+        ctx.ellipse(W / 2 + drift, fy, W * 0.62, 17, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 近山與地面
+      mountain(452, [[80, 392], [230, 438], [400, 398], [560, 440], [680, 404]], "rgba(74,96,86,0.62)");
+      const ground = ctx.createLinearGradient(0, 420, 0, H);
+      ground.addColorStop(0, "#DCE5CB");
+      ground.addColorStop(1, "#CBD8B4");
+      ctx.fillStyle = ground;
+      ctx.beginPath();
+      ctx.moveTo(0, 448);
+      ctx.quadraticCurveTo(W / 2, 420, W, 448);
+      ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+      // 兩側戰旗
+      const flag = (fx: number, col: string, ch: string, dir: 1 | -1) => {
+        ctx.strokeStyle = "#6E5640"; ctx.lineWidth = 6; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(fx, 452); ctx.lineTo(fx, 238); ctx.stroke();
+        const wave = Math.sin(t / 280 + fx) * 5;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(fx, 242);
+        ctx.quadraticCurveTo(fx + dir * 44, 238 + wave, fx + dir * 84, 254 + wave);
+        ctx.quadraticCurveTo(fx + dir * 44, 266, fx, 276);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(255,248,232,0.97)";
+        ctx.font = '900 30px "Zen Maru Gothic", "Noto Sans TC", sans-serif';
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(ch, fx + dir * 36, 258 + wave * 0.5);
+      };
+      flag(52, "#5B8C6E", "蜀", 1);
+      flag(W - 52, "#C65D4E", "漢", -1);
+      // 飛鳥
+      ctx.strokeStyle = "rgba(51,65,59,0.55)"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+      for (let i = 0; i < 4; i++) {
+        const bx = ((i * 190 + t / 46) % (W + 160)) - 80;
+        const by = 74 + (i % 3) * 30 + Math.sin(t / 500 + i * 1.8) * 5;
+        const flap = Math.sin(t / 160 + i * 2.2) * 4;
+        ctx.beginPath();
+        ctx.moveTo(bx - 13, by + flap);
+        ctx.quadraticCurveTo(bx - 4, by - 6, bx, by);
+        ctx.quadraticCurveTo(bx + 4, by - 6, bx + 13, by + flap);
+        ctx.stroke();
+      }
+      // 武將群像（依序揮武）
+      heroes.forEach((c, i) => {
+        const cycle = ((t + i * 1250) % 5200) / 5200;
+        const attack = cycle < 0.14 ? 1 - cycle / 0.14 : 0;
+        drawHero(ctx, c.hero, c.x, c.y, c.facing, t / 320 + i * 1.7, false, c.scale,
+          { time: t / 1000 + i * 0.9, attack, portrait: true });
+      });
+      // 飄落花瓣 / 墨點
+      for (let i = 0; i < 14; i++) {
+        const px = (i * 137 + t / 34) % (W + 40) - 20;
+        const py = 40 + ((i * 83 + t / 58) % 400);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(t / 420 + i * 1.9);
+        ctx.fillStyle = i % 3 === 0 ? "rgba(198,93,78,0.5)" : "rgba(244,196,150,0.65)";
+        ctx.beginPath();
+        ctx.moveTo(0, -5);
+        ctx.quadraticCurveTo(4.2, -1, 0, 5);
+        ctx.quadraticCurveTo(-4.2, -1, 0, -5);
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <canvas ref={ref} style={{ width: "100%", aspectRatio: "720 / 500" }}
+      className="block rounded-[2rem]" role="img"
+      aria-label="三國倖存者封面：劉備、關羽、張飛、趙雲、諸葛亮水墨群像" />
+  );
+}
+
+/** 流程步驟指示：封面 → 選角 → 選關 → 出陣 */
+function StepBar({ step }: { step: 0 | 1 | 2 }) {
+  const steps = ["封面", "選角", "選關", "出陣"];
+  return (
+    <ol className="flex items-center justify-center gap-1" aria-label={`目前步驟：${steps[step]}`}>
+      {steps.map((label, i) => (
+        <li key={label} className="flex items-center gap-1">
+          <span className={`flex items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-1 text-[13px] font-black ring-1 transition sm:px-2.5 sm:text-sm ${
+            i === step ? "bg-[var(--accent)] text-white ring-[#E8B8A8]"
+            : i < step ? "bg-[#E4EFE4] text-[#2E5A3E] ring-[#B8D8C0]"
+            : "bg-[var(--surface)] text-[var(--dim)] ring-[var(--border)]"}`}>
+            <span aria-hidden="true">{i < step ? "✓" : i + 1}</span>{label}
+          </span>
+          {i < steps.length - 1 && <span aria-hidden="true" className="text-[var(--dim)]">›</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 選角大立繪輪播：手機左右滑動切換武將，點下方小頭像快速跳轉。 */
+function HeroCarousel({ heroId, onSelect, isUnlocked, onUnlock, coins, companionIds, showCompanionBadge }: {
+  heroId: string;
+  onSelect: (id: string) => void;
+  isUnlocked: (h: HeroDef) => boolean;
+  onUnlock: (h: HeroDef) => void;
+  coins: number;
+  companionIds: string[];
+  showCompanionBadge: boolean;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const index = Math.max(0, HEROES.findIndex((h) => h.id === heroId));
+  const scrollToIndex = useCallback((i: number, smooth = true) => {
+    const el = scrollerRef.current;
+    const card = el?.children[i] as HTMLElement | undefined;
+    if (!el || !card) return;
+    el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.clientWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+  // 外部改變選擇（推薦組合、解鎖）時同步輪播位置；使用者滑動造成的變更已在正確位置，不重複捲動
+  useEffect(() => {
+    const el = scrollerRef.current;
+    const card = el?.children[index] as HTMLElement | undefined;
+    if (!el || !card) return;
+    const target = card.offsetLeft - (el.clientWidth - card.clientWidth) / 2;
+    if (Math.abs(el.scrollLeft - target) > card.clientWidth * 0.4) scrollToIndex(index);
+  }, [index, scrollToIndex]);
+  const onScroll = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const center = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < el.children.length; i++) {
+      const card = el.children[i] as HTMLElement;
+      const dist = Math.abs(card.offsetLeft + card.clientWidth / 2 - center);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    }
+    const h = HEROES[best];
+    if (h && h.id !== heroId) onSelect(h.id);
+  };
+  return (
+    <div>
+      <div ref={scrollerRef} onScroll={onScroll}
+        className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-[9%] pb-2 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="listbox" aria-label="武將輪播，左右滑動選擇">
+        {HEROES.map((h) => {
+          const unlocked = isUnlocked(h);
+          const selected = h.id === heroId;
+          const weapon = weaponById(h.weapon);
+          return (
+            <article key={h.id} role="option" aria-selected={selected} aria-label={`${h.name}，${h.title}${unlocked ? "" : `，尚未解鎖，${h.unlockCost} 金幣`}`}
+              className={`panel-gloss w-[82%] max-w-[340px] shrink-0 snap-center rounded-[2rem] p-4 text-center ring-2 transition duration-200 sm:w-[62%] ${selected ? "ring-[var(--accent)]" : "opacity-75 ring-[var(--border)]"}`}
+              style={{ background: `linear-gradient(168deg, ${h.colors.robe}38, var(--surface) 52%, ${h.visual?.glow ?? h.colors.accent}2E)`, boxShadow: selected ? `0 16px 34px ${h.colors.robe}55, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
+              <div className="flex items-center justify-between">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full text-lg font-black text-white shadow ring-2 ring-white/85" style={{ background: h.colors.accent }}>{h.faction}</span>
+                {selected
+                  ? <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-sm font-black text-white shadow ring-2 ring-white/85">⚔️ 主控</span>
+                  : showCompanionBadge && companionIds.includes(h.id)
+                    ? <span className="rounded-full bg-[#4E7A5E] px-3 py-1 text-sm font-black text-white shadow ring-2 ring-white/85">🤖 隊友</span>
+                    : <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-sm font-black text-[var(--dim)] ring-1 ring-[var(--border)]">{unlocked ? "✅ 已解鎖" : `🔒 ${h.unlockCost.toLocaleString()} 🪙`}</span>}
+              </div>
+              <div className="mt-1 flex justify-center"><HeroPortrait hero={h} size={152} locked={!unlocked} /></div>
+              <h3 className="mt-1 text-3xl font-black">{h.icon} {h.name}</h3>
+              <div className="font-bold text-[var(--dim)]">{h.title}・{h.faction}勢力</div>
+              <p className="mx-auto mt-2 min-h-[3.2em] max-w-[17em]">{h.desc}</p>
+              <div className="mx-auto mt-2 w-fit rounded-full px-3 py-1 font-black ring-1" style={{ color: h.colors.accent, background: `${h.colors.robe}22`, ["--tw-ring-color" as string]: `${h.colors.robe}66` }}>
+                {weapon.icon} {weapon.name} → 🌟 {weapon.evolveName}
+              </div>
+              <div className="mt-3 space-y-1.5 text-left" aria-label={`${h.name} 能力值`}>
+                {[
+                  { label: "生命", value: h.hp, max: 160, color: "#E88C7A", text: `${h.hp}` },
+                  { label: "速度", value: h.speed, max: 250, color: "#8FC4E8", text: `${h.speed}` },
+                  { label: "攻擊", value: h.damage * 100, max: 145, color: "#F2B84B", text: `×${h.damage}` },
+                  { label: "暴擊", value: h.crit * 100, max: 24, color: "#B8A2E8", text: `${Math.round(h.crit * 100)}%` },
+                ].map((st) => (
+                  <div key={st.label} className="flex items-center gap-2 text-sm font-black">
+                    <span className="w-10 shrink-0 text-[var(--dim)]">{st.label}</span>
+                    <span className="bar-gloss h-3 flex-1 overflow-hidden rounded-full bg-black/10 ring-1 ring-black/5">
+                      <span className="block h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, (st.value / st.max) * 100)}%`, background: `linear-gradient(90deg, ${st.color}99, ${st.color})` }} />
+                    </span>
+                    <span className="w-12 shrink-0 text-right">{st.text}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2.5 flex flex-wrap justify-center gap-1.5 text-sm font-bold">
+                <span className="rounded-full bg-[#E4EFE4] px-2.5 py-1">🛡️ 護甲 {h.armor}</span>
+                <span className="rounded-full bg-[#DFF2EE] px-2.5 py-1">🧲 磁力 {h.magnet}</span>
+              </div>
+              {!unlocked && (
+                <button type="button" onClick={() => onUnlock(h)}
+                  aria-label={`用 ${h.unlockCost} 金幣解鎖${h.name}，目前金幣 ${coins}`}
+                  className="btn-gloss mt-3 min-h-[3.4rem] w-full rounded-2xl bg-gradient-to-b from-[#E8BC5E] to-[#C9973F] px-4 py-3 text-xl font-black text-white shadow-lg">
+                  🔓 {h.unlockCost.toLocaleString()} 🪙 解鎖{h.name}
+                </button>
+              )}
+            </article>
+          );
+        })}
+      </div>
+      <div className="mt-1 flex items-center justify-center gap-3">
+        <button type="button" aria-label="上一位武將" disabled={index === 0}
+          onClick={() => { const h = HEROES[index - 1]; if (h) { onSelect(h.id); scrollToIndex(index - 1); } }}
+          className="panel-gloss flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface)] text-2xl font-black ring-1 ring-[var(--border)] disabled:opacity-35">‹</button>
+        <span className="min-w-[5.5rem] text-center font-black text-[var(--dim)]">{index + 1} / {HEROES.length}・左右滑動</span>
+        <button type="button" aria-label="下一位武將" disabled={index === HEROES.length - 1}
+          onClick={() => { const h = HEROES[index + 1]; if (h) { onSelect(h.id); scrollToIndex(index + 1); } }}
+          className="panel-gloss flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface)] text-2xl font-black ring-1 ring-[var(--border)] disabled:opacity-35">›</button>
+      </div>
+      <div className="mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="武將快速選擇">
+        {HEROES.map((h, i) => (
+          <button key={h.id} type="button" aria-label={`選擇武將 ${h.name}${isUnlocked(h) ? "" : "（未解鎖）"}`} aria-pressed={h.id === heroId}
+            onClick={() => { onSelect(h.id); scrollToIndex(i); }}
+            className={`shrink-0 rounded-2xl p-1 ring-2 transition ${h.id === heroId ? "bg-[#F3E3D2] ring-[var(--accent)]" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
+            <HeroPortrait hero={h} size={52} locked={!isUnlocked(h)} />
+            <span className="block text-center text-xs font-black leading-tight">{h.name}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 type Tab = "battle" | "shop" | "achieve" | "records" | "guide";
+type Screen = "cover" | "hero" | "map" | "hub";
+
 
 export function App() {
   const [profile, setProfile] = useState<Profile>(defaultProfile());
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [saveLoading, setSaveLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("battle");
+  const [screen, setScreen] = useState<Screen>("cover");
   const [heroId, setHeroId] = useState("zhaoyun");
   const [mapId, setMapId] = useState("yellow_turban");
   const [inGame, setInGame] = useState(false);
@@ -634,6 +929,7 @@ export function App() {
         } : null}
         onExit={() => {
           setInGame(false);
+          setScreen("cover");
           if (netGame) leaveRoom();
           audio.startMenuBgm();
         }}
@@ -653,34 +949,60 @@ export function App() {
     { id: "guide", label: "擴充指南", icon: "🧩" },
   ];
 
+  const goHero = (nextMode: "solo" | "team") => {
+    audio.init(); audio.click();
+    setMode(nextMode);
+    setScreen("hero");
+    window.scrollTo({ top: 0 });
+  };
+  const goScreen = (next: Screen) => {
+    audio.init(); audio.click();
+    setScreen(next);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
     <div className="menu-bg min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-3">
-        {/* 頂欄：金幣與紀錄 */}
+      <main className={screen === "cover"
+        ? "mx-auto flex min-h-[100dvh] w-full max-w-3xl flex-col px-4 pb-8 pt-3"
+        : "mx-auto w-full max-w-3xl px-4 pb-40 pt-3"}>
+        {/* 頂欄：金幣、紀錄、震動與音樂開關（每一層都在） */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="panel-gloss flex items-center gap-2 rounded-full bg-[var(--surface)] px-4 py-2 text-lg font-black ring-1 ring-[#E8D9A8]">
             🪙 {profile.coins.toLocaleString()}
           </div>
-          <div className="panel-gloss flex items-center gap-2 rounded-full bg-[var(--surface)] px-4 py-2 font-bold ring-1 ring-[var(--border)]">
+          <div className="panel-gloss hidden items-center gap-2 rounded-full bg-[var(--surface)] px-4 py-2 font-bold ring-1 ring-[var(--border)] min-[420px]:flex">
             🏆 勝場 {profile.wins}・最佳 {fmtTime(profile.bestTime)}
           </div>
           <span className="ml-auto flex gap-2">
             <button type="button" onClick={toggleShake} aria-label={profile.shake === false ? "開啟螢幕震動" : "關閉螢幕震動"} aria-pressed={profile.shake !== false}
-              className="panel-gloss rounded-full bg-[var(--surface)] px-4 py-2 text-lg ring-1 ring-[var(--border)]">
+              className="panel-gloss min-h-[2.9rem] rounded-full bg-[var(--surface)] px-3.5 py-2 font-black ring-1 ring-[var(--border)]">
               {profile.shake === false ? "📴 震動關" : "📳 震動開"}
             </button>
-            <button type="button" onClick={toggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
-              className="panel-gloss rounded-full bg-[var(--surface)] px-4 py-2 text-lg ring-1 ring-[var(--border)]">
-              {profile.muted ? "🔇" : "🔊"}
+            <button type="button" onClick={toggleMute} aria-label={profile.muted ? "開啟音樂與音效" : "關閉音樂與音效"} aria-pressed={!profile.muted}
+              className="panel-gloss min-h-[2.9rem] rounded-full bg-[var(--surface)] px-3.5 py-2 font-black ring-1 ring-[var(--border)]">
+              {profile.muted ? "🔇 音樂關" : "🔊 音樂開"}
             </button>
           </span>
         </div>
 
-        <h1 className="anim-title mt-4 text-center text-5xl font-black leading-tight text-[var(--text)]">
-          ⚔️ 三國倖存者
-        </h1>
-        <p className="mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！也可組隊闖關 🤝</p>
+        {screen !== "cover" && (
+          <div className="mt-3 flex items-center gap-2">
+            <button type="button"
+              aria-label={screen === "map" ? "返回選擇角色" : "返回封面"}
+              onClick={() => goScreen(screen === "map" ? "hero" : "cover")}
+              className="panel-gloss flex min-h-[3rem] shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-4 py-2 text-lg font-black ring-1 ring-[var(--border)]">
+              ‹ 返回
+            </button>
+            <div className="min-w-0 flex-1">
+              {screen === "hub"
+                ? <p className="text-center text-xl font-black">{tabs.find((t) => t.id === tab)?.icon} {tabs.find((t) => t.id === tab)?.label}</p>
+                : <StepBar step={screen === "hero" ? 1 : 2} />}
+            </div>
+            <span className="hidden w-[5.2rem] shrink-0 sm:block" aria-hidden="true" />
+          </div>
+        )}
 
         {notice && (
           <div role="status" className="anim-pop mt-3 rounded-2xl bg-[#FFF3D6] px-4 py-3 text-center font-bold text-[#7A5A14] ring-1 ring-[#E8D9A8]">
@@ -688,9 +1010,61 @@ export function App() {
             <button type="button" aria-label="關閉通知" onClick={() => setNotice("")} className="ml-2 px-1">✕</button>
           </div>
         )}
-        {saveLoading && <p className="mt-6 text-center text-[var(--dim)]">📖 讀取存檔中…</p>}
+        {saveLoading && <p className="mt-4 text-center font-bold text-[var(--dim)]">📖 讀取存檔中…</p>}
 
-        {tab === "battle" && (
+        {/* ===== 第一層：封面 ===== */}
+        {screen === "cover" && (
+          <section aria-label="遊戲封面" className="flex flex-1 flex-col">
+            <button type="button" onClick={() => goHero(mode)} aria-label="開始遊戲，進入選擇角色"
+              className="anim-pop relative mt-3 block w-full overflow-hidden rounded-[2rem] text-left shadow-xl ring-1 ring-[#D8C9A8]">
+              <CoverArt />
+              <span className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-4 pt-4 text-center">
+                <span className="anim-title text-[2.9rem] font-black leading-none tracking-wide text-[#33413B] drop-shadow-[0_2px_0_rgba(253,250,240,0.9)] sm:text-6xl">
+                  ⚔️ 三國倖存者
+                </span>
+                <span className="mt-2 rounded-full bg-[#33413B]/85 px-4 py-1 font-black text-[#FBF3E0]">
+                  在怪潮中活下去，擊敗最終 Boss！
+                </span>
+              </span>
+              <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-[#C65D4E] px-3 py-1 text-sm font-black text-white shadow ring-2 ring-white/85">
+                v{APP_VERSION} 分層版
+              </span>
+            </button>
+
+            <div className="mt-4 grid gap-3">
+              <button type="button" onClick={() => goHero("solo")}
+                className="btn-gloss start-glow min-h-[4.6rem] rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition hover:scale-[1.015]">
+                ⚔️ 單人闖關
+                <span className="mt-0.5 block text-base font-bold opacity-90">選一位武將，8 分鐘一局</span>
+              </button>
+              <button type="button" onClick={() => goHero("team")}
+                className="btn-gloss min-h-[4.6rem] rounded-3xl bg-gradient-to-b from-[#74A887] to-[#4E7A5E] px-6 py-4 text-3xl font-black text-white shadow-lg ring-2 ring-[#B8D8C0]/80 transition hover:scale-[1.015]">
+                🤝 組隊闖關
+                <span className="mt-0.5 block text-base font-bold opacity-90">AI 隊友或真人連線，三人同行</span>
+              </button>
+            </div>
+
+            <nav aria-label="其他功能" className="mt-3 grid grid-cols-4 gap-2">
+              {tabs.filter((t) => t.id !== "battle").map((t) => (
+                <button key={t.id} type="button"
+                  aria-label={`開啟${t.label}`}
+                  onClick={() => { audio.init(); audio.click(); setTab(t.id); setScreen("hub"); window.scrollTo({ top: 0 }); }}
+                  className="panel-gloss flex min-h-[4.4rem] flex-col items-center justify-center gap-0.5 rounded-3xl bg-[var(--surface)] px-1 py-2.5 font-black ring-1 ring-[var(--border)] transition hover:-translate-y-0.5">
+                  <span className="text-[1.7rem] leading-none">{t.icon}</span>
+                  <span className="whitespace-nowrap text-sm">{t.label}</span>
+                </button>
+              ))}
+            </nav>
+
+            <p className="mt-auto pt-5 text-center text-sm font-bold text-[var(--dim)]">
+              🪙 {profile.coins.toLocaleString()}・🏆 勝場 {profile.wins}・⏱️ 最佳存活 {fmtTime(profile.bestTime)}・⚔️ 總擊殺 {profile.totalKills.toLocaleString()}
+              <span className="mt-1 block">點封面或上方大按鈕開始・音樂與震動開關在右上角</span>
+            </p>
+          </section>
+        )}
+
+        {/* ===== 第二層：選擇角色 ===== */}
+        {screen === "hero" && (
           <>
             <div className="mt-6 grid grid-cols-2 gap-2" role="tablist" aria-label="遊戲模式">
               <button type="button" role="tab" aria-selected={mode === "solo"}
@@ -718,77 +1092,18 @@ export function App() {
                 </button>
               </div>
             )}
-            <h2 className="mb-2 mt-6 text-2xl font-black">
+            <h2 className="mb-1 mt-5 text-2xl font-black">
               {mode === "team" && teamKind === "ai" ? "🎭 選擇主控武將（你操控）" : mode === "team" ? "🎭 選擇你的武將" : "🎭 選擇武將"}
             </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {HEROES.map((h) => {
-                const unlocked = isUnlocked(h);
-                const selected = heroId === h.id;
-                const isCompanion = mode === "team" && teamKind === "ai" && companionIds.includes(h.id);
-                return (
-                  <button key={h.id} type="button" onClick={() => { audio.init(); audio.click(); setHeroId(h.id); if (roomCode) roomClientRef.current?.setHero(h.id); }}
-                    aria-label={`選擇武將 ${h.name}${unlocked ? "" : `，尚未解鎖，${h.unlockCost} 金幣`}`}
-                    className={`panel-gloss relative overflow-hidden rounded-3xl p-3 text-center ring-2 transition duration-200 ${selected ? "ring-[var(--accent)] scale-[1.025] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
-                    style={{ background: `linear-gradient(168deg, ${h.colors.robe}30, var(--surface) 52%, ${h.visual?.glow ?? h.colors.accent}26)`, boxShadow: selected ? `0 14px 30px ${h.colors.robe}55, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
-                    <span className="absolute left-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full text-base font-black text-white shadow ring-2 ring-white/85" style={{ background: h.colors.accent }}>{h.faction}</span>
-                    {selected && <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-sm font-black text-white shadow ring-2 ring-white/85" aria-hidden="true">戰</span>}
-                    {isCompanion && !selected && <span className="absolute right-2.5 top-2.5 rounded-full bg-[#4E7A5E] px-2 py-1 text-xs font-black text-white shadow ring-2 ring-white/85" aria-hidden="true">🤖 隊友</span>}
-                    <div className="flex justify-center"><HeroPortrait hero={h} size={92} locked={!unlocked} /></div>
-                    <div className="mt-1 text-xl font-black">{h.icon} {h.name}</div>
-                    <div className="text-sm text-[var(--dim)]">{h.title}・{h.faction}</div>
-                    <div className="mx-auto mt-1.5 w-fit rounded-full px-2.5 py-0.5 text-sm font-black ring-1" style={{ color: h.colors.accent, background: `${h.colors.robe}22`, ["--tw-ring-color" as string]: `${h.colors.robe}66` }}>
-                      {weaponById(h.weapon).icon} {weaponById(h.weapon).name}
-                    </div>
-                    {!unlocked && <div className="mt-1 rounded-full bg-[#F6E8C8] px-2 py-0.5 text-sm font-bold text-[#7A5A14]">🔒 {h.unlockCost.toLocaleString()} 🪙</div>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="anim-pop panel-gloss mt-4 rounded-3xl p-4 ring-1 ring-[var(--border)]" key={hero.id}
-              style={{ background: `linear-gradient(150deg, ${hero.colors.robe}2E, var(--surface) 46%, ${hero.visual?.glow ?? hero.colors.accent}24)` }}>
-              <div className="flex items-start gap-3">
-                <HeroPortrait hero={hero} size={88} locked={!heroUnlocked} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-2xl font-black">{hero.name} <span className="text-base font-bold text-[var(--dim)]">{hero.title}</span></div>
-                  <p className="mt-0.5">{hero.desc}</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-sm font-bold">
-                    <span className="rounded-full bg-[#FBE3DE] px-2.5 py-1">❤️ 生命 {hero.hp}</span>
-                    <span className="rounded-full bg-[#E1EDF6] px-2.5 py-1">🏃 移速 {hero.speed}</span>
-                    <span className="rounded-full bg-[#FBEED3] px-2.5 py-1">💥 攻擊 ×{hero.damage}</span>
-                    <span className="rounded-full bg-[#E4EFE4] px-2.5 py-1">🛡️ 護甲 {hero.armor}</span>
-                    <span className="rounded-full bg-[#EFE4F4] px-2.5 py-1">🍀 暴擊 {Math.round(hero.crit * 100)}%</span>
-                    <span className="rounded-full bg-[#DFF2EE] px-2.5 py-1">🧲 磁力 {hero.magnet}</span>
-                  </div>
-                  <div className="mt-3 space-y-1.5" aria-label={`${hero.name} 能力值`}>
-                    {[
-                      { label: "生命", value: hero.hp, max: 160, color: "#E88C7A" },
-                      { label: "速度", value: hero.speed, max: 250, color: "#8FC4E8" },
-                      { label: "攻擊", value: hero.damage * 100, max: 145, color: "#F2B84B" },
-                      { label: "暴擊", value: hero.crit * 100, max: 24, color: "#B8A2E8" },
-                    ].map((st) => (
-                      <div key={st.label} className="flex items-center gap-2 text-xs font-black">
-                        <span className="w-9 shrink-0 text-[var(--dim)]">{st.label}</span>
-                        <span className="bar-gloss h-2.5 flex-1 overflow-hidden rounded-full bg-black/10 ring-1 ring-black/5">
-                          <span className="block h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, (st.value / st.max) * 100)}%`, background: `linear-gradient(90deg, ${st.color}99, ${st.color})` }} />
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-2.5 text-sm text-[var(--dim)]">
-                    起始武器 {weaponById(hero.weapon).icon} <b>{weaponById(hero.weapon).name}</b>，進化為 🌟 <b>{weaponById(hero.weapon).evolveName}</b>
-                  </p>
-                </div>
-              </div>
-              {!heroUnlocked && (
-                <button type="button" onClick={() => unlockHero(hero)}
-                  className="btn-gloss mt-3 w-full rounded-2xl bg-gradient-to-b from-[#E8BC5E] to-[#C9973F] px-4 py-3 text-xl font-black text-white shadow-lg">
-                  🔓 用 {hero.unlockCost.toLocaleString()} 🪙 解鎖{hero.name}
-                </button>
-              )}
-            </div>
-
+            <HeroCarousel
+              heroId={heroId}
+              onSelect={(id) => { audio.init(); audio.click(); setHeroId(id); if (roomCode) roomClientRef.current?.setHero(id); }}
+              isUnlocked={isUnlocked}
+              onUnlock={unlockHero}
+              coins={profile.coins}
+              companionIds={companionIds}
+              showCompanionBadge={mode === "team" && teamKind === "ai"}
+            />
 
             {mode === "team" && teamKind === "ai" && (
               <section aria-label="AI 隊友組隊" className="panel-gloss mt-5 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[#B8D8C0]">
@@ -983,9 +1298,73 @@ export function App() {
               </section>
             )}
 
-            <h2 className="mb-2 mt-6 text-2xl font-black">🗺️ 選擇關卡{mode === "team" && teamKind === "online" && roomCode && roomHostId !== playerIdRef.current ? "（房主決定）" : ""}</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {MAPS.map((m) => (
+            {/* 選角層底部：下一步（拇指區大按鈕） */}
+            <div className="fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/95 to-transparent pb-safe">
+              <div className="mx-auto max-w-3xl px-4 pb-3 pt-6">
+                <button type="button"
+                  disabled={!heroUnlocked || (mode === "team" && teamKind === "ai" && !teamReady)}
+                  onClick={() => goScreen("map")}
+                  className="btn-gloss start-glow min-h-[4.2rem] w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-3.5 text-2xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.015] disabled:opacity-40 disabled:shadow-none">
+                  {!heroUnlocked ? `🔒 先解鎖${hero.name}（${hero.unlockCost.toLocaleString()} 🪙）`
+                    : mode === "team" && teamKind === "ai" && companions.length < 2 ? "🤝 先選滿 2 名 AI 隊友"
+                    : mode === "team" && teamKind === "online" && !roomCode ? "🗺️ 先看關卡（回來加入房間後出陣）›"
+                    : mode === "team" && teamKind === "ai" ? "🗺️ 下一步：選關卡（三人組隊）›"
+                    : `🗺️ 下一步：選關卡（${hero.name}）›`}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ===== 第三層：選擇關卡 ===== */}
+        {screen === "map" && (
+          <>
+            <div className="panel-gloss mt-4 flex items-center gap-3 rounded-3xl bg-[var(--surface)] p-3 ring-1 ring-[var(--border)]">
+              <HeroPortrait hero={hero} size={58} locked={!heroUnlocked} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xl font-black">
+                  {mode === "team" && teamKind === "ai"
+                    ? `🤝 ${hero.name}＋${companions.map((c) => c.name).join("＋")}`
+                    : mode === "team" ? `🌐 ${hero.name}（真人連線）` : `⚔️ ${hero.name}`}
+                </div>
+                <div className="truncate text-sm font-bold text-[var(--dim)]">
+                  {weaponById(hero.weapon).icon} {weaponById(hero.weapon).name}
+                  {mode === "team" && teamKind === "ai" ? `・羈絆「${teamBond.name}」` : ""}
+                  {mode === "team" && teamKind === "online" && roomCode ? `・房間 ${roomCode}` : ""}
+                </div>
+              </div>
+              <button type="button" onClick={() => goScreen("hero")} aria-label="返回更換武將"
+                className="shrink-0 rounded-2xl bg-[#F3E3D2] px-4 py-2.5 font-black ring-1 ring-[#D8B89E]">
+                🎭 換武將
+              </button>
+            </div>
+            {mode === "team" && teamKind === "online" && !roomCode && (
+              <div className="mt-3 rounded-3xl bg-[#FFF3D6] px-4 py-3 font-bold text-[#7A5A14] ring-1 ring-[#E8D9A8]">
+                🌐 你還沒加入房間：先看關卡沒問題，出陣前回上一層在大廳建立或加入房間。
+                <button type="button" onClick={() => goScreen("hero")} className="ml-2 rounded-full bg-[#E8BC5E] px-3 py-1 font-black text-white">回大廳</button>
+              </div>
+            )}
+            {mode === "team" && teamKind === "online" && roomCode && (
+              <div className="panel-gloss mt-3 rounded-3xl bg-[var(--surface)] p-3 ring-1 ring-[#A8C8E0]">
+                <div className="flex flex-wrap items-center gap-2 font-black">
+                  <span>房間</span>
+                  <span className="rounded-lg bg-[#33413B] px-2.5 py-0.5 font-mono text-lg tracking-[0.2em] text-[#FBF3E0]">{roomCode}</span>
+                  <span className="text-[var(--dim)]">👥 {roomPlayers.length}/3・{roomHostId === playerIdRef.current ? "你是房主，選關卡後開始" : "關卡由房主決定"}</span>
+                  <span className="ml-auto text-sm text-[var(--dim)]">{netStatus}</span>
+                </div>
+                <div className="mt-1 truncate font-bold text-[var(--dim)]">
+                  {roomPlayers.map((pl) => `${pl.playerId === roomHostId ? "👑" : pl.ready ? "✅" : "⏳"} ${pl.nickname}`).join("　")}
+                </div>
+              </div>
+            )}
+            <h2 className="mb-2 mt-5 text-2xl font-black">🗺️ 選擇關卡{mode === "team" && teamKind === "online" && roomCode && roomHostId !== playerIdRef.current ? "（房主決定）" : ""}</h2>
+            <div className="grid gap-3">
+              {MAPS.map((m) => {
+                const mapRuns = runs.filter((r) => r.mapId === m.id);
+                const mapWins = mapRuns.filter((r) => r.victory).length;
+                const mapBestTime = mapRuns.reduce((best, r) => Math.max(best, r.timeSec), 0);
+                const mapBestKills = mapRuns.reduce((best, r) => Math.max(best, r.kills), 0);
+                return (
                 <button key={m.id} type="button" onClick={() => { audio.init(); audio.click(); setMapId(m.id); if (roomCode && roomHostId === playerIdRef.current) roomClientRef.current?.sendMap(m.id); }}
                   aria-label={`選擇關卡 ${m.name}`}
                   className={`panel-gloss overflow-hidden rounded-3xl p-3 text-left ring-2 transition duration-200 ${mapId === m.id ? "ring-[var(--accent)] scale-[1.012] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
@@ -997,21 +1376,58 @@ export function App() {
                   <div className="px-1 pb-1 pt-2.5">
                     <div className="text-2xl font-black">{m.icon} {m.name}</div>
                     <p className="mt-0.5">{m.desc}</p>
-                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 8 分鐘一局・3:30 {m.midBossName}・7:00 最終 Boss・{m.difficulty}</p>
+                    <p className="mt-1 text-sm font-bold text-[var(--dim)]">⏱️ 約 8 分鐘一局・{m.difficulty}</p>
+                    <p className="mt-0.5 text-sm font-bold text-[var(--dim)]">👑 3:30 中 Boss {m.midBossName}・7:00 最終 Boss {m.bossName}</p>
+                    <p className="mt-0.5 text-sm font-black text-[#7A5A14]">
+                      {mapRuns.length === 0
+                        ? "🏅 尚無紀錄，來挑戰第一局！"
+                        : `🏅 最近紀錄：通關 ${mapWins} 次・最佳存活 ${fmtTime(mapBestTime)}・最高擊殺 ${mapBestKills.toLocaleString()}`}
+                    </p>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
 
             {!(mode === "team" && teamKind === "online") && (
+              <div className="fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/95 to-transparent pb-safe">
+                <div className="mx-auto max-w-3xl px-4 pb-3 pt-6">
               <button type="button" disabled={mode === "team" ? !teamReady : !heroUnlocked}
                 onClick={() => { audio.init(); audio.click(); setInGame(true); }}
-                className="btn-gloss start-glow mt-6 w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
+                className="btn-gloss start-glow min-h-[4.4rem] w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
                 {!heroUnlocked ? "🔒 先解鎖這位武將"
                   : mode === "team"
                     ? companions.length < 2 ? "🤝 先選滿 2 名 AI 隊友" : `🤝 ${hero.name} 率 ${companions.map((c) => c.name).join("、")} 出陣！`
                     : `⚔️ ${hero.name} 出陣！`}
               </button>
+                </div>
+              </div>
+            )}
+            {mode === "team" && teamKind === "online" && roomCode && roomStatus === "waiting" && (
+              <div className="fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/95 to-transparent pb-safe">
+                <div className="mx-auto grid max-w-3xl grid-cols-[1fr_auto] gap-2 px-4 pb-3 pt-6">
+                  {roomHostId === playerIdRef.current ? (
+                    <button type="button" onClick={() => roomClientRef.current?.sendStart()}
+                      className="btn-gloss start-glow min-h-[4.4rem] rounded-3xl bg-gradient-to-b from-[#D8705C] to-[#A84A3C] px-6 py-4 text-2xl font-black text-white ring-2 ring-[#E8B8A8]/70">
+                      ⚔️ 在「{map.name}」開始闖關
+                    </button>
+                  ) : (
+                    <button type="button"
+                      aria-pressed={roomPlayers.find((pl) => pl.playerId === playerIdRef.current)?.ready ?? false}
+                      onClick={() => {
+                        const me = roomPlayers.find((pl) => pl.playerId === playerIdRef.current);
+                        roomClientRef.current?.sendReady(!(me?.ready ?? false));
+                      }}
+                      className="btn-gloss min-h-[4.4rem] rounded-3xl bg-gradient-to-b from-[#74A887] to-[#4E7A5E] px-6 py-4 text-2xl font-black text-white shadow-lg">
+                      {roomPlayers.find((pl) => pl.playerId === playerIdRef.current)?.ready ? "✅ 已準備，等房主開始" : "🙋 我準備好了"}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => { leaveRoom(); goScreen("hero"); }}
+                    className="panel-gloss min-h-[4.4rem] rounded-3xl bg-[var(--surface)] px-4 py-4 text-lg font-black ring-1 ring-[var(--border)]">
+                    🚪 離開
+                  </button>
+                </div>
+              </div>
             )}
             <div className="panel-gloss mt-4 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
               <h3 className="text-lg font-black">🎮 玩法小抄</h3>
@@ -1029,7 +1445,7 @@ export function App() {
           </>
         )}
 
-        {tab === "shop" && (
+        {screen === "hub" && tab === "shop" && (
           <>
             <h2 className="mb-1 mt-6 text-2xl font-black">🏋️ 永久強化</h2>
             <p className="mb-3 text-[var(--dim)]">用局外金幣強化所有武將，效果永久生效。目前 🪙 {profile.coins.toLocaleString()}</p>
@@ -1057,7 +1473,7 @@ export function App() {
           </>
         )}
 
-        {tab === "achieve" && (
+        {screen === "hub" && tab === "achieve" && (
           <>
             <h2 className="mb-1 mt-6 text-2xl font-black">🏆 成就（{profile.achievements.length}／{ACHIEVEMENTS.length}）</h2>
             <p className="mb-3 text-[var(--dim)]">達成自動發放金幣獎勵。</p>
@@ -1078,7 +1494,7 @@ export function App() {
           </>
         )}
 
-        {tab === "records" && (
+        {screen === "hub" && tab === "records" && (
           <>
             <h2 className="mb-3 mt-6 text-2xl font-black">📜 戰績紀錄</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1133,14 +1549,15 @@ export function App() {
           </>
         )}
 
-        {tab === "guide" && <GuideTab />}
+        {screen === "hub" && tab === "guide" && <GuideTab />}
       </main>
 
-      {/* 底部分頁 */}
+      {/* 底部分頁（僅次要功能層顯示；出戰回封面） */}
+      {screen === "hub" && (
       <nav aria-label="主選單" className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-safe backdrop-blur">
         <div className="mx-auto flex max-w-3xl">
           {tabs.map((t) => (
-            <button key={t.id} type="button" onClick={() => { audio.init(); audio.click(); setTab(t.id); }}
+            <button key={t.id} type="button" onClick={() => { audio.init(); audio.click(); if (t.id === "battle") { setScreen("cover"); window.scrollTo({ top: 0 }); } else setTab(t.id); }}
               aria-label={`分頁 ${t.label}`} aria-current={tab === t.id ? "page" : undefined}
               className={`flex flex-1 flex-col items-center gap-0.5 py-2 font-black transition ${tab === t.id ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}>
               <span className={`flex flex-col items-center gap-0.5 rounded-2xl px-2 py-1 transition sm:px-3.5 ${tab === t.id ? "bg-[#F3E3D2] shadow-inner ring-1 ring-[#D8B89E]" : ""}`}>
@@ -1151,6 +1568,7 @@ export function App() {
           ))}
         </div>
       </nav>
+      )}
     </div>
   );
 }
