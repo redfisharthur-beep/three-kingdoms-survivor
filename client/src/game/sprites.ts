@@ -167,17 +167,17 @@ function groundShadow(c: Ctx, x: number, y: number, rx: number, strength = 0.24)
 // ---------- 臉（無鼻、無嘴；眼睛為水墨銳利三角眼） ----------
 type Mood = "calm" | "angry" | "cute" | "fierce" | "sly";
 
-/** 三角眼三頂點：依性格微調角度/大小，形狀明確為三角形（dir = 眼睛在臉的左右側） */
+/** 扁長三角眼三頂點：寬度拉長約 1.35 倍、高度壓低約 0.55 倍，仍明確為三角形（dir = 眼睛在臉的左右側） */
 function triangleEyePoints(ex: number, eyeY: number, dir: number, mood: Mood, s = 1): [number, number][] {
   switch (mood) {
-    case "cute": // 高聳的正三角，貂蟬專屬的大眼
-      return [[ex, eyeY - 3.6 * s], [ex + dir * 3.25 * s, eyeY + 2.5 * s], [ex - dir * 3.25 * s, eyeY + 2.5 * s]];
-    case "angry": case "fierce": // 內眼角下壓的銳角三角，怒目而視
-      return [[ex - dir * 3.35 * s, eyeY + 1.9 * s], [ex + dir * 3.15 * s, eyeY - 2.95 * s], [ex + dir * 2.3 * s, eyeY + 2.55 * s]];
-    case "sly": // 扁長斜三角，眼尾上挑（諸葛亮/道士的精明感）
-      return [[ex - dir * 3.25 * s, eyeY + 1.25 * s], [ex + dir * 2.95 * s, eyeY - 2.55 * s], [ex + dir * 2.45 * s, eyeY + 2.3 * s]];
-    default: // calm：端正三角，頂點微偏外側
-      return [[ex + dir * 0.5 * s, eyeY - 3.15 * s], [ex + dir * 3.15 * s, eyeY + 2.45 * s], [ex - dir * 3.0 * s, eyeY + 2.45 * s]];
+    case "cute": // 扁寬正三角，貂蟬/孫尚香的圓潤大眼（扁而不失可愛）
+      return [[ex, eyeY - 2.0 * s], [ex + dir * 4.4 * s, eyeY + 1.45 * s], [ex - dir * 4.4 * s, eyeY + 1.45 * s]];
+    case "angry": case "fierce": // 內眼角下壓的扁銳角三角，怒目而視
+      return [[ex - dir * 4.5 * s, eyeY + 1.05 * s], [ex + dir * 4.3 * s, eyeY - 1.65 * s], [ex + dir * 3.1 * s, eyeY + 1.4 * s]];
+    case "sly": // 最扁的斜長三角，眼尾上挑（諸葛亮/周瑜/道士的精明感）
+      return [[ex - dir * 4.4 * s, eyeY + 0.7 * s], [ex + dir * 4.0 * s, eyeY - 1.4 * s], [ex + dir * 3.3 * s, eyeY + 1.25 * s]];
+    default: // calm：扁端正三角，頂點微偏外側
+      return [[ex + dir * 0.7 * s, eyeY - 1.75 * s], [ex + dir * 4.25 * s, eyeY + 1.35 * s], [ex - dir * 4.05 * s, eyeY + 1.35 * s]];
   }
 }
 
@@ -196,15 +196,15 @@ function drawTriangleEye(
   c.stroke();
   // 瞳孔：同形縮小的墨三角（朝重心收縮、略下移，讀起來有神）
   const cx = (pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3;
-  const cy = (pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 + 0.38 * s;
-  const pupilPts = pts.map(([px, py]): [number, number] => [cx + (px - cx) * 0.54, cy + (py - cy) * 0.54]);
+  const cy = (pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 + 0.22 * s;
+  const pupilPts = pts.map(([px, py]): [number, number] => [cx + (px - cx) * 0.52, cy + (py - cy) * 0.58]);
   poly(c, pupilPts, opts.pupil ?? (mood === "fierce" ? "#5A2E28" : "#2B211A"));
   // 高光小點（落在瞳孔內）
-  circle(c, cx - 0.55 * s, cy - 0.15 * s, 0.55 * s, "rgba(255,255,255,0.92)");
+  circle(c, cx - 0.7 * s, cy - 0.1 * s, 0.5 * s, "rgba(255,255,255,0.92)");
   // 眼尾墨筆飛白一撇（水墨筆觸，強化三角的銳利感）
   const outer = pts[1]!; // 外眼角頂點
-  line(c, outer[0], outer[1] + (mood === "cute" || mood === "calm" ? -1.1 * s : 0.4 * s),
-    outer[0] + dir * 1.9 * s, outer[1] - (mood === "cute" || mood === "calm" ? 2.6 * s : 0.9 * s), "#2E2620", 1.25 * s);
+  line(c, outer[0], outer[1] + (mood === "cute" || mood === "calm" ? -0.6 * s : 0.25 * s),
+    outer[0] + dir * 2.3 * s, outer[1] - (mood === "cute" || mood === "calm" ? 1.5 * s : 0.55 * s), "#2E2620", 1.25 * s);
 }
 
 function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush = "rgba(226,140,130,0.42)") {
@@ -216,11 +216,11 @@ function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush 
   ellipse(c, x + 8.4, y + 3.6, 3.0, 1.75, blush);
   const eyeY = y - 0.5;
   for (const dir of [-1, 1]) {
-    const ex = x + dir * 4.9;
+    const ex = x + dir * 5.15;
     drawTriangleEye(c, ex, eyeY, dir, mood);
     if (mood === "cute") { // 睫毛（沿三角外側邊）
-      line(c, ex + dir * 2.5, eyeY + 0.9, ex + dir * 4.1, eyeY - 0.5, "#3A2E26", 1.1);
-      line(c, ex + dir * 1.7, eyeY - 0.6, ex + dir * 3.1, eyeY - 2.3, "#3A2E26", 0.95);
+      line(c, ex + dir * 3.4, eyeY + 0.55, ex + dir * 5.3, eyeY - 0.35, "#3A2E26", 1.1);
+      line(c, ex + dir * 2.3, eyeY - 0.35, ex + dir * 4.0, eyeY - 1.5, "#3A2E26", 0.95);
     }
     // 眉毛（保留，配合三角眼角度）
     c.strokeStyle = "rgba(35,29,24,0.92)"; c.lineWidth = mood === "angry" || mood === "fierce" ? 2.3 : 1.6;
@@ -228,13 +228,13 @@ function drawFace(c: Ctx, x: number, y: number, mood: Mood, skin: string, blush 
     c.beginPath();
     if (mood === "angry" || mood === "fierce") {
       // 內低外高：怒眉壓向鼻心（與三角眼內眼角下壓呼應）
-      c.moveTo(ex - dir * 3.5, eyeY - 3.6); c.lineTo(ex + dir * 2.9, eyeY - 5.6);
+      c.moveTo(ex - dir * 4.6, eyeY - 2.7); c.lineTo(ex + dir * 3.9, eyeY - 4.2);
     } else if (mood === "sly") {
-      c.moveTo(ex - 3.2, eyeY - 4.4 + (dir > 0 ? -0.8 : 0.4));
-      c.quadraticCurveTo(ex, eyeY - 5.6, ex + 3.2, eyeY - 4.2 + (dir > 0 ? -0.8 : 0.4));
+      c.moveTo(ex - 4.3, eyeY - 3.5 + (dir > 0 ? -0.6 : 0.3));
+      c.quadraticCurveTo(ex, eyeY - 4.5, ex + 4.3, eyeY - 3.3 + (dir > 0 ? -0.6 : 0.3));
     } else {
-      c.moveTo(ex - 3.1, eyeY - 4.6);
-      c.quadraticCurveTo(ex, eyeY - 5.8, ex + 3.1, eyeY - 4.6);
+      c.moveTo(ex - 4.2, eyeY - 3.7);
+      c.quadraticCurveTo(ex, eyeY - 4.8, ex + 4.2, eyeY - 3.7);
     }
     c.stroke();
   }
@@ -1022,7 +1022,10 @@ export function drawHero(
   c: Ctx, hero: HeroDef, x: number, y: number, facing: number,
   walkPhase: number, flash: boolean, scale = 1, motion: SpriteMotion = {},
 ) {
-  const s = scale;
+  // 體型差異化：scale 整體大小、height 垂直拉伸（諸葛亮修長/黃忠佝僂）、lean 前傾
+  const s = scale * (hero.visual?.scale ?? 1);
+  const heightMul = hero.visual?.height ?? 1;
+  const lean = hero.visual?.lean ?? 0;
   const pal = heroPalette(hero, flash);
   const bulk = hero.visual?.bulk ?? 1;
   const attack = motion.attack ?? 0;
@@ -1059,8 +1062,8 @@ export function drawHero(
   }
   c.save();
   c.translate(x + (hurt > 0 ? Math.sin(time * 72) * 2.1 * hurt * s : 0), y - bob * s);
-  c.scale((facing < 0 ? -1 : 1) * s, s * (1 - hurt * 0.07));
-  c.rotate(weaponSwing(attack) * 0.07 - hurt * 0.05);
+  c.scale((facing < 0 ? -1 : 1) * s * (1 + hurt * 0.10), s * heightMul * (1 - hurt * 0.13));
+  c.rotate(weaponSwing(attack) * 0.07 - hurt * 0.05 + lean);
   const armor = hero.style === "spear" || hero.style === "dao" || hero.style === "halberd" || hero.style === "eyepatch" || hero.style === "lancer" || hero.style === "archer" || hero.style === "rings";
   const dress = hero.style === "dancer";
   // 披風 / 絲帶（身後）
@@ -1252,8 +1255,8 @@ function drawEnemyHead(c: Ctx, _def: EnemyDef, pal: Palette, motif: string, phas
     rr(c, -9.8, hy + 2.2, 19.6, 8.6, 4.2, vgrad(c, hy + 2, hy + 11, shade(pal.robe, 0.05), shade(pal.robe, -0.25)), true);
     for (const dir of [-1, 1]) {
       // 面罩上只露三角眼（無鼻無嘴，與全體人物一致）
-      drawTriangleEye(c, dir * 4.7, hy - 1.1, dir, "angry", { scale: 1.02 });
-      line(c, dir * 7.6, hy - 6.2, dir * 2.2, hy - 4.4, "#2B2622", 1.9);
+      drawTriangleEye(c, dir * 4.95, hy - 1.1, dir, "angry", { scale: 1.02 });
+      line(c, dir * 8.6, hy - 5.4, dir * 1.6, hy - 3.9, "#2B2622", 1.9);
     }
     curve(c, -10.5, hy - 8.5, 0, hy - 13.5, 10.5, hy - 8.5, alpha(pal.accent, 0.95), 2.0);
     // 圍巾尾
@@ -1438,7 +1441,7 @@ function drawEnemyInternal(
   const bob = Math.abs(Math.sin(phase)) * 1.9;
   c.save();
   c.translate(hurt > 0 ? Math.sin(phase * 9) * 1.5 * hurt * s : 0, -bob * s);
-  c.scale((facing < 0 ? -1 : 1) * s, s * (1 - hurt * 0.06));
+  c.scale((facing < 0 ? -1 : 1) * s * (1 + hurt * 0.16), s * (1 - hurt * 0.18));
   c.rotate(weaponSwing(attack) * 0.06 - hurt * 0.045);
   if (motif === "horse") {
     drawHorseEnemy(c, def, pal, phase, flash, attack);
@@ -1609,7 +1612,7 @@ function drawBossHead(c: Ctx, def: BossDef, pal: Palette, phase: number, flash: 
   drawFace(c, 0, hy + 1.3, motif === "talisman" ? "sly" : "fierce", pal.skin, "rgba(242,150,140,0.36)");
   if (enraged && !flash) { // 狂暴紅眼（三角眼染朱砂紅，與 drawFace 的眼位對齊）
     for (const dir of [-1, 1]) {
-      drawTriangleEye(c, dir * 4.9, hy + 0.8, dir, motif === "talisman" ? "sly" : "fierce", {
+      drawTriangleEye(c, dir * 5.15, hy + 0.8, dir, motif === "talisman" ? "sly" : "fierce", {
         pupil: "rgba(232,80,60,0.95)",
         sclera: "rgba(255,232,214,0.92)",
       });
@@ -1848,7 +1851,7 @@ export function drawBoss(
   const bob = Math.abs(Math.sin(phase)) * 1.7;
   c.save();
   c.translate(x + (hurt > 0 ? Math.sin(time * 66) * 2.4 * hurt * s : 0), y - bob * s);
-  c.scale((facing < 0 ? -1 : 1) * s, s * (1 - hurt * 0.05));
+  c.scale((facing < 0 ? -1 : 1) * s * (1 + hurt * 0.09), s * (1 - hurt * 0.11));
   c.rotate(weaponSwing(attack) * 0.055 - hurt * 0.04);
   drawCape(c, pal.cape, phase, bulk * 1.12, 38);
   drawBoots(c, phase, bulk, "#3E342C", pal.trim);

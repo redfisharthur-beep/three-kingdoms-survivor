@@ -37,7 +37,7 @@
 
 ## 新增武器
 
-1. `data.ts` 的 `WEAPONS` 加定義（`pairPassive` 決定進化配對被動；武器 Lv.5 + 持有該被動 → 升級出現進化選項）。
+1. `data.ts` 的 `WEAPONS` 加定義（`pairPassive` 決定進化配對被動；武器 Lv.5 + 持有該被動 → 升級出現進化選項；範圍/群體技能加 `aoe: true`，三選一權重提高且保底出現）。
 2. `engine.ts` 的 `WEAPON_BEHAVIORS` 註冊行為函式 `(engine, weapon, dt)`：
    - `weapon.level` 1–5、`weapon.evolved` 是否進化、`weapon.timer` 冷卻（自行重置）、`weapon.angle/side` 自由狀態。
    - 引擎 API：`fire / slashArc / explodeAt / nearestEnemy / enemiesNear / damageEnemy / spawnParticle / addText`，

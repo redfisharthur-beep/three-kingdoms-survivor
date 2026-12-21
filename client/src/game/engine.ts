@@ -53,7 +53,7 @@ interface Projectile {
 }
 interface Pickup { x: number; y: number; vx: number; vy: number; kind: "gem" | "coin" | "meat" | "magnet" | "bomb" | "chest"; value: number; magnet: boolean; phase: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string; gravity: number; shape: "circle" | "rect" | "heart" | "star" | "spark" | "leaf" | "smoke" | "soul" }
-interface DmgText { x: number; y: number; vy: number; life: number; text: string; color: string; size: number }
+interface DmgText { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; text: string; color: string; size: number }
 interface Zone { x: number; y: number; radius: number; dps: number; life: number; kind: string; tick: number }
 interface Telegraph { x: number; y: number; radius: number; t: number; maxT: number; dmg: number; kind: string }
 interface SlashFx { x: number; y: number; angle: number; arc: number; radius: number; life: number; maxLife: number; color: string }
@@ -67,6 +67,12 @@ const TAU = Math.PI * 2;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const dist2 = (ax: number, ay: number, bx: number, by: number) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
 function hash2(x: number, y: number) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >> 13)) | 0; h = Math.imul(h, 1274126177); return ((h ^ (h >> 16)) >>> 0) / 4294967295; }
+/** 升級經驗曲線（下修約 37%）：前期更快成形，8 分鐘內能完成 build 並進化。
+ *  舊：8 + Lv*5.2 + Lv^1.55（升 Lv10 需 95、Lv20 需 216，累計至 Lv20 約 1903）
+ *  新：3 + Lv*3.0 + Lv^1.42（升 Lv10 需 59、Lv20 需 133，累計至 Lv20 約 1180） */
+export function expNeedFor(level: number): number {
+  return Math.max(5, Math.round(3 + level * 3.0 + Math.pow(level, 1.42)));
+}
 
 export class Engine {
   private canvas: HTMLCanvasElement;
@@ -85,7 +91,7 @@ export class Engine {
 
   // 玩家
   px = 0; py = 0; facing = 1; private walkPhase = 0; private moving = false;
-  private hp = 100; private level = 1; private exp = 0; private expNext = 8;
+  private hp = 100; private level = 1; private exp = 0; private expNext = expNeedFor(1);
   private pendingLevels = 0;
   private iframes = 0; private reviveLeft = 0; private hurtFlash = 0;
   // 屬性（recompute 計算）
@@ -115,6 +121,11 @@ export class Engine {
   private spawnAcc = 0; private firedEvents = new Set<string>();
   private boss: Enemy | null = null;
   shake = 0; private hitstop = 0;
+  /** 螢幕震動開關（設定可關；關閉時 shake 一律歸零，hitstop 保留） */
+  shakeEnabled = true;
+  addShake(v: number) { if (this.shakeEnabled) this.shake = Math.max(this.shake, v); }
+  /** 玩家碰撞半徑：依武將體型 scale 調整（大隻略大、小隻靈活），平衡公平 */
+  playerRadius() { return 16 * (this.hero.visual?.scale ?? 1); }
   private camX = 0; private camY = 0;
   private keys = new Set<string>();
   private joyX = 0; private joyY = 0;
@@ -148,6 +159,7 @@ export class Engine {
     this.cb = cb;
     this.weapons = [{ id: this.hero.weapon, level: 1, evolved: false, timer: 0.3, angle: 0, side: 1 }];
     this.reviveLeft = (profile.upgrades["m_revive"] ?? 0) > 0 ? 1 : 0;
+    this.shakeEnabled = profile.shake !== false;
     this.recompute();
     this.hp = this.maxHp;
     // 手機/低階裝置直接從中畫質起步，避免先卡頓再降級；桌機維持高畫質
@@ -229,6 +241,7 @@ export class Engine {
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
 
   setJoystick(x: number, y: number) { this.joyX = x; this.joyY = y; }
+  setShakeEnabled(on: boolean) { this.shakeEnabled = on; if (!on) this.shake = 0; }
   setPaused(p: boolean) { this.paused = p; this.lastT = performance.now(); }
   getRerolls() { return this.rerolls; }
 
@@ -456,7 +469,7 @@ export class Engine {
     });
     ev("boss", BOSS_AT_SEC, () => {
       this.cb.onBanner(`👹 ${this.map.bossName} 現身！`, "8:00 前擊敗他，贏得勝利！");
-      audio.boss(); this.shake = 10;
+      audio.boss(); this.addShake(10);
       this.spawnBoss(this.map.boss, true);
     });
     ev("warnBoss", BOSS_WARN_AT_SEC, () => this.cb.onBanner("⏰ 最終 Boss 即將到來", "30 秒後現身，收集寶石強化自己"));
@@ -532,7 +545,7 @@ export class Engine {
     if (isFinal) this.boss = e;
     // 登場演出：光柱、衝擊波、塵土與電影黑邊
     this.bossIntroT = 2.4;
-    this.shake = Math.max(this.shake, isFinal ? 12 : 8);
+    this.addShake(isFinal ? 12 : 8);
     const glow = def.visual?.glow ?? def.trim;
     this.pillars.push({ x: pos.x, y: pos.y, life: 1.15, maxLife: 1.15, color: glow, width: 64, height: 340 });
     this.rings.push({ x: pos.x, y: pos.y, radius: 16, maxRadius: 300, life: 0.8, color: glow, width: 11 });
@@ -583,24 +596,31 @@ export class Engine {
     const crit = !opts.noCrit && Math.random() < this.crit + (opts.critBonus ?? 0);
     const dmg = raw * this.dmgMul * (crit ? (opts.critMul ?? 2) : 1) * rand(0.9, 1.1);
     e.hp -= dmg;
-    e.flash = 0.09;
-    if (knock > 0 && !e.boss) { const m = e.elite ? 0.25 : 1; e.knockX += kx * knock * m; e.knockY += ky * knock * m; }
+    e.flash = crit ? 0.16 : 0.12;
+    if (knock > 0 && !e.boss) { const m = e.elite ? 0.3 : 1.28; e.knockX += kx * knock * m; e.knockY += ky * knock * m; }
     if (opts.slow) e.slowT = Math.max(e.slowT, opts.slow);
     if (opts.burn) { e.burnT = Math.max(e.burnT, 2.5); e.burnDps = Math.max(e.burnDps, opts.burn * this.dmgMul); }
     if (opts.poison) { e.poisonT = Math.max(e.poisonT, 3); e.poisonDps = Math.max(e.poisonDps, opts.poison * this.dmgMul); }
     if (opts.charm && !e.boss) e.charmedT = Math.max(e.charmedT, opts.charm);
-    this.addText(e.x + rand(-8, 8), e.y - e.radius - 6, `${Math.round(dmg)}${crit ? "!" : ""}`, crit ? "#E8862E" : "#FFF6E0", crit ? 21 : 15);
-    audio.hit();
+    this.addText(e.x + rand(-9, 9), e.y - e.radius - 8, `${Math.round(dmg)}${crit ? "!" : ""}`, crit ? "#F07D1E" : "#FFF6E0", crit ? 27 : 17);
+    if (crit) {
+      audio.crit();
+      this.rings.push({ x: e.x, y: e.y - e.radius * 0.4, radius: 6, maxRadius: e.radius * 2.1 + 16, life: 0.3, color: "#F8B84B", width: 4.5 });
+      if (e.elite || e.boss) { this.hitstop = Math.max(this.hitstop, 0.035); this.addShake(2.6); }
+    } else audio.hit();
     for (let i = 0; i < 3; i++) this.spawnParticle(e.x, e.y, rand(-90, 90), rand(-110, 20), 0.35, rand(2, 4.5), crit ? "#F2B84B" : "#E8E0C8", 260, "circle");
     // 方向性命中火花（沿擊退方向噴出）
-    const sparkN = crit ? 7 : 4;
+    const sparkN = crit ? 11 : 5;
     for (let i = 0; i < sparkN; i++) {
       const spread = rand(-0.75, 0.75);
       const baseA = Math.atan2(ky, kx) + spread;
       const sp = rand(150, crit ? 380 : 300);
       this.spawnParticle(e.x, e.y - e.radius * 0.35, Math.cos(baseA) * sp, Math.sin(baseA) * sp - 36, rand(0.16, 0.34), rand(2.2, crit ? 4.6 : 3.6), crit ? "#F8D98C" : "#FFF6E0", 120, "spark");
     }
-    if (crit) this.spawnParticle(e.x, e.y - e.radius - 4, 0, -26, 0.42, 8.5, "#F2B84B", -30, "star");
+    if (crit) {
+      this.spawnParticle(e.x, e.y - e.radius - 6, 0, -34, 0.5, 11, "#F2B84B", -30, "star");
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + rand(-0.3, 0.3); this.spawnParticle(e.x, e.y - e.radius * 0.4, Math.cos(a) * rand(90, 190), Math.sin(a) * rand(90, 190) - 30, 0.34, 3.6, "#F8D98C", 140, "spark"); }
+    }
     if (e.hp <= 0) this.killEnemy(e);
     return dmg;
   }
@@ -621,7 +641,7 @@ export class Engine {
     e.dead = true;
     this.kills++;
     audio.kill();
-    const burst = e.boss ? 60 : e.elite ? 30 : 10;
+    const burst = e.boss ? 72 : e.elite ? 38 : 16;
     for (let i = 0; i < burst; i++) {
       const a = Math.random() * TAU, sp = rand(40, e.boss ? 340 : 200);
       this.spawnParticle(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp - 40, rand(0.35, 0.8), rand(2.5, 6), [e.def.color, "#2B2620", "#B03A2E", "#FFF3D6"][i % 4]!, 320, i % 4 === 0 ? "star" : "circle");
@@ -634,8 +654,16 @@ export class Engine {
     for (let i = 0; i < (e.boss ? 14 : e.elite ? 8 : 2); i++) {
       this.spawnParticle(e.x + rand(-12, 12), e.y + rand(-6, 10), rand(-46, 46), rand(-42, -8), rand(0.55, 1.0), rand(6, 12), "rgba(238,232,216,0.75)", -26, "smoke");
     }
+    // 擊殺爆墨：濃墨飛濺（水墨消散感），一般敵人也有小衝擊圈
+    for (let i = 0; i < (e.boss ? 26 : e.elite ? 16 : 7); i++) {
+      const a = Math.random() * TAU, sp = rand(60, e.boss ? 360 : 250);
+      this.spawnParticle(e.x, e.y - 4, Math.cos(a) * sp, Math.sin(a) * sp - 70, rand(0.3, 0.7), rand(2.4, 5.4), i % 3 === 0 ? "#B03A2E" : "#2B2620", 380, "circle");
+    }
+    if (!e.elite && !e.boss && Math.random() < 0.4) {
+      this.rings.push({ x: e.x, y: e.y, radius: 8, maxRadius: e.radius * 2.6, life: 0.32, color: "#3A332A", width: 3.5 });
+    }
     if (e.elite || e.boss) {
-      this.shake = Math.max(this.shake, e.boss ? 14 : 6); this.hitstop = Math.max(this.hitstop, 0.06);
+      this.addShake(e.boss ? 16 : 7.5); this.hitstop = Math.max(this.hitstop, e.boss ? 0.16 : 0.09);
       this.rings.push({ x: e.x, y: e.y, radius: 14, maxRadius: e.boss ? 340 : 190, life: 0.65, color: e.boss ? (e.boss.visual?.glow ?? "#F2C84B") : "#F2C84B", width: e.boss ? 11 : 8 });
       if (e.boss) this.pillars.push({ x: e.x, y: e.y, life: 1.25, maxLife: 1.25, color: e.boss.visual?.glow ?? "#F2C84B", width: 72, height: 380 });
     }
@@ -672,7 +700,7 @@ export class Engine {
     this.hp -= dmg;
     this.iframes = 0.4;
     this.hurtFlash = 1;
-    this.shake = Math.max(this.shake, 5);
+    this.addShake(6.5); this.hitstop = Math.max(this.hitstop, 0.04);
     audio.hurt();
     this.addText(this.px, this.py - 42, `-${Math.round(dmg)}`, "#E85D4E", 19);
     for (let i = 0; i < 8; i++) this.spawnParticle(this.px, this.py - 8, rand(-120, 120), rand(-140, 0), 0.4, rand(2, 4.5), "#E85D4E", 300, "circle");
@@ -709,7 +737,7 @@ export class Engine {
     if (this.over) return;
     this.over = true; this.victory = false; this.overTimer = 1.8;
     audio.defeat(); audio.stopBgm();
-    this.shake = 12;
+    this.addShake(12);
     if (timeout) this.cb.onBanner("⏰ 時間到！", `${this.map.bossName} 仍未倒下，本局敗北`);
     else this.cb.onBanner("💀 力戰而亡", `${this.hero.name} 的傳說到此為止…`);
   }
@@ -797,7 +825,7 @@ export class Engine {
       e.y += (mvy + e.knockY) * dt;
       e.knockX *= Math.pow(0.0018, dt); e.knockY *= Math.pow(0.0018, dt);
       // 接觸玩家
-      if (e.charmedT <= 0 && dist2(e.x, e.y, this.px, this.py) < (e.radius + 16) ** 2 && e.touchCd <= 0) {
+      if (e.charmedT <= 0 && dist2(e.x, e.y, this.px, this.py) < (e.radius + this.playerRadius()) ** 2 && e.touchCd <= 0) {
         e.touchCd = 0.65; e.attackT = 1;
         this.hurtPlayer(e.damage);
       }
@@ -838,7 +866,7 @@ export class Engine {
       this.addText(e.x, e.y - e.radius - 34, "💢 衝鋒！", "#E85D4E", 20);
       const a = Math.atan2(dy, dx);
       e.vx = Math.cos(a) * 430; e.vy = Math.sin(a) * 430; e.skillT = 0.65;
-      audio.slash(); this.shake = Math.max(this.shake, 4);
+      audio.slash(); this.addShake(4);
     } else if (skill === "barrage") {
       this.addText(e.x, e.y - e.radius - 34, "🏹 萬箭齊發！", "#E85D4E", 20);
       const n = enraged ? 22 : 15;
@@ -885,9 +913,18 @@ export class Engine {
   }
   slashArc(angle: number, arc: number, radius: number, dmg: number, knock: number, color: string, opts: { slow?: number; burn?: number; charm?: number; critBonus?: number } = {}): number {
     this.heroAttack = 1;
-    this.slashes.push({ x: this.px, y: this.py, angle, arc, radius, life: 0.26, maxLife: 0.26, color });
+    this.slashes.push({ x: this.px, y: this.py, angle, arc, radius, life: 0.3, maxLife: 0.3, color });
+    // 揮砍殘影（第二道較小較淡的軌跡，強化揮擊速度感）
+    this.slashes.push({ x: this.px, y: this.py, angle: angle - 0.32, arc: arc * 0.92, radius: radius * 0.86, life: 0.2, maxLife: 0.2, color });
     audio.slash();
+    // 刃口粒子沿弧噴出
+    for (let i = 0; i < 7; i++) {
+      const a = angle + (Math.random() - 0.5) * arc;
+      this.spawnParticle(this.px + Math.cos(a) * radius * rand(0.72, 0.98), this.py + Math.sin(a) * radius * rand(0.72, 0.98),
+        Math.cos(a) * rand(60, 170), Math.sin(a) * rand(60, 170) - 24, 0.3, 3.2, color, 60, "spark");
+    }
     let total = 0;
+    let hitCount = 0;
     for (const e of this.enemiesNear(this.px, this.py, radius)) {
       if (e.charmedT > 0) continue;
       let da = Math.atan2(e.y - this.py, e.x - this.px) - angle;
@@ -895,22 +932,39 @@ export class Engine {
       if (Math.abs(da) <= arc / 2 + Math.atan2(e.radius, Math.max(30, Math.hypot(e.x - this.px, e.y - this.py)))) {
         const d = Math.hypot(e.x - this.px, e.y - this.py) || 1;
         total += this.damageEnemy(e, dmg, knock, (e.x - this.px) / d, (e.y - this.py) / d, opts);
+        hitCount++;
       }
     }
+    // 群體命中回饋：打中越多，震動與頓幀越明顯（有上限，不干擾操作）
+    if (hitCount >= 12) { this.addShake(5); this.hitstop = Math.max(this.hitstop, 0.028); }
+    else if (hitCount >= 6) this.addShake(3);
     return total;
   }
-  explodeAt(x: number, y: number, radius: number, dmg: number, color: string, knock = 260) {
+  explodeAt(x: number, y: number, radius: number, dmg: number, color: string, knock = 260, opts: { burn?: number; slow?: number; exclude?: Enemy } = {}) {
     audio.explosion();
-    this.shake = Math.max(this.shake, 3.5);
-    this.rings.push({ x, y, radius: 10, maxRadius: radius, life: 0.32, color, width: 9 });
-    for (let i = 0; i < 22; i++) {
+    this.addShake(Math.min(7, 2.6 + radius / 34));
+    this.rings.push({ x, y, radius: 10, maxRadius: radius, life: 0.36, color, width: 10 });
+    this.rings.push({ x, y, radius: 6, maxRadius: radius * 0.62, life: 0.28, color: "#FFF3D6", width: 6 });
+    for (let i = 0; i < 30; i++) {
       const a = Math.random() * TAU, sp = rand(50, 300);
       this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 50, rand(0.3, 0.65), rand(3, 7), [color, "#F2C84B", "#FFF3D6"][i % 3]!, 200, "circle");
     }
+    let hitCount = 0;
     for (const e of this.enemiesNear(x, y, radius)) {
-      if (e.charmedT > 0) continue;
+      if (e.charmedT > 0 || e === opts.exclude) continue;
       const d = Math.hypot(e.x - x, e.y - y) || 1;
-      this.damageEnemy(e, dmg, knock, (e.x - x) / d, (e.y - y) / d);
+      this.damageEnemy(e, dmg, knock, (e.x - x) / d, (e.y - y) / d, { burn: opts.burn, slow: opts.slow });
+      hitCount++;
+    }
+    if (hitCount >= 8) this.hitstop = Math.max(this.hitstop, 0.03);
+  }
+
+  /** 火雨流星落地：範圍爆裂＋點燃；進化版（burn>0）留下燃燒火海 */
+  private meteorExplode(p: Projectile) {
+    const radius = (p.spin > 0 ? p.spin : 84) * this.areaMul;
+    this.explodeAt(p.x, p.y, radius, p.dmg, "#F28C4B", 320, { burn: 16 });
+    if (p.burn > 0) {
+      this.zones.push({ x: p.x, y: p.y, radius: radius * 0.82, dps: p.burn, life: 2.6, kind: "fire", tick: 0 });
     }
   }
 
@@ -940,16 +994,23 @@ export class Engine {
       p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.kind === "heart" && Math.random() < dt * 14) this.spawnParticle(p.x, p.y, rand(-16, 16), rand(-30, -8), 0.5, 4, "#F2A0C0", 0, "heart");
       if (p.kind === "spear" && Math.random() < dt * 20) this.spawnParticle(p.x, p.y, rand(-12, 12), rand(-12, 12), 0.28, 3, "rgba(190,220,240,0.8)", 0, "circle");
-      if (p.life <= 0) continue;
+      if (p.kind === "meteor" && Math.random() < dt * 30) this.spawnParticle(p.x + rand(-8, 8), p.y - rand(0, 18), rand(-24, 24), rand(-70, -20), 0.42, rand(3.5, 6.5), "#F28C4B", -30, "circle");
+      if (p.life <= 0) {
+        if (p.kind === "meteor") this.meteorExplode(p);
+        continue;
+      }
       for (const e of this.enemiesNear(p.x, p.y, p.radius + 6)) {
         if (p.hitSet.has(e) || e.charmedT > 0) continue;
         p.hitSet.add(e);
+        if (p.kind === "bomb") { p.life = 0; this.explodeAt(p.x, p.y, 108 * this.areaMul, p.dmg * 0.95, "#F28C4B"); break; }
+        if (p.kind === "meteor") { p.life = 0; this.meteorExplode(p); break; }
         const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
         this.damageEnemy(e, p.dmg, p.knock, (e.x - p.x) / d, (e.y - p.y) / d, {
           slow: p.slow || undefined, burn: p.burn || undefined, charm: p.charm ? 3.2 : undefined,
           critBonus: p.critBonus || undefined, critMul: p.critMul,
         });
-        if (p.kind === "bomb") { p.life = 0; this.explodeAt(p.x, p.y, 92 * this.areaMul, p.dmg * 0.9, "#F28C4B"); break; }
+        // 濺射（spin = 濺射半徑）：連弩進化/寶雕弓/龍膽槍進化命中時波及周邊
+        if (p.spin > 0) this.explodeAt(p.x, p.y, p.spin * this.areaMul, p.dmg * 0.45, p.color, 170, { exclude: e });
         if (p.pierce > 0) p.pierce--;
         else { p.life = 0; break; }
       }
@@ -958,7 +1019,7 @@ export class Engine {
     for (const p of this.eProjectiles) {
       p.life -= dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      if (p.life > 0 && dist2(p.x, p.y, this.px, this.py - 8) < (p.radius + 15) ** 2) {
+      if (p.life > 0 && dist2(p.x, p.y, this.px, this.py - 8) < (p.radius + this.playerRadius() - 1) ** 2) {
         p.life = 0;
         this.hurtPlayer(p.dmg);
       }
@@ -975,12 +1036,27 @@ export class Engine {
           if (e.charmedT > 0) continue;
           if (z.kind === "poison") this.damageEnemy(e, z.dps * 0.34, 0, 0, 0, { poison: z.dps * 0.5, noCrit: true });
           else if (z.kind === "fire") this.damageEnemy(e, z.dps * 0.34, 20, (e.x - z.x) / 80, (e.y - z.y) / 80, { burn: z.dps * 0.45, noCrit: true });
-          else this.damageEnemy(e, z.dps * 0.34, 30, (e.x - z.x) / 80, (e.y - z.y) / 80, { noCrit: true });
+          else if (z.kind === "frost") this.damageEnemy(e, z.dps * 0.34, 12, (e.x - z.x) / 80, (e.y - z.y) / 80, { slow: 1.1, noCrit: true });
+          else if (z.kind !== "storm") this.damageEnemy(e, z.dps * 0.34, 30, (e.x - z.x) / 80, (e.y - z.y) / 80, { noCrit: true });
+        }
+        if (z.kind === "storm") {
+          // 落雷陣：每 tick 劈向陣中隨機 1-2 名敵人並連鎖周邊（受 bolts 上限控管）
+          const inZone = this.enemiesNear(z.x, z.y, z.radius).filter((e) => e.charmedT <= 0);
+          const strikes = Math.min(inZone.length, z.dps > 60 ? 2 : 1);
+          for (let i = 0; i < strikes; i++) {
+            const t = inZone[Math.floor(Math.random() * inZone.length)]!;
+            this.bolts.push({ x1: t.x + rand(-28, 28), y1: t.y - 210, x2: t.x, y2: t.y - 8, life: 0.24 });
+            this.damageEnemy(t, z.dps * 0.62, 90, 0, -0.3);
+            for (const n of this.enemiesNear(t.x, t.y, 130)) {
+              if (n !== t && n.charmedT <= 0) { this.bolts.push({ x1: t.x, y1: t.y - 10, x2: n.x, y2: n.y - 8, life: 0.2 }); this.damageEnemy(n, z.dps * 0.34, 50, 0, -0.2); break; }
+            }
+          }
+          if (strikes > 0) audio.thunder();
         }
       }
       if (Math.random() < dt * 10) {
         const a = Math.random() * TAU, r = Math.random() * z.radius;
-        this.spawnParticle(z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, rand(-10, 10), rand(-46, -18), 0.7, rand(4, 8), z.kind === "poison" ? "rgba(140,200,120,0.55)" : z.kind === "fire" ? "rgba(242,140,75,0.6)" : "rgba(140,190,220,0.5)", -30, "circle");
+        this.spawnParticle(z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, rand(-10, 10), rand(-46, -18), 0.7, rand(4, 8), z.kind === "poison" ? "rgba(140,200,120,0.55)" : z.kind === "fire" ? "rgba(242,140,75,0.6)" : z.kind === "storm" ? "rgba(248,214,110,0.65)" : "rgba(170,224,248,0.6)", -30, "circle");
       }
     }
     { let w = 0; for (let i = 0; i < this.zones.length; i++) { const z = this.zones[i]!; if (z.life > 0) this.zones[w++] = z; } this.zones.length = w; }
@@ -991,7 +1067,7 @@ export class Engine {
       t.t += dt;
       if (t.t >= t.maxT) {
         audio.explosion();
-        this.shake = Math.max(this.shake, 4);
+        this.addShake(4);
         this.rings.push({ x: t.x, y: t.y, radius: 12, maxRadius: t.radius, life: 0.35, color: "#C65D4E", width: 10 });
         for (let i = 0; i < 18; i++) {
           const a = Math.random() * TAU;
@@ -1053,7 +1129,7 @@ export class Engine {
       this.rings.push({ x: this.px, y: this.py, radius: 14, maxRadius: 420, life: 0.7, color: "#7FD8C9", width: 6 });
     } else if (p.kind === "bomb") {
       this.cb.onBanner("💥 天雷掃蕩全場！");
-      this.shake = 14; audio.explosion(); audio.thunder();
+      this.addShake(14); audio.explosion(); audio.thunder();
       this.rings.push({ x: this.px, y: this.py, radius: 20, maxRadius: 900, life: 0.8, color: "#F2E6B8", width: 16 });
       for (const e of [...this.enemies]) {
         if (dist2(e.x, e.y, this.px, this.py) < 900 * 900) this.damageEnemy(e, e.boss ? 500 : 99999, 300, (e.x - this.px) / 200, (e.y - this.py) / 200);
@@ -1095,7 +1171,7 @@ export class Engine {
       this.exp -= this.expNext;
       this.level++;
       this.pendingLevels++;
-      this.expNext = Math.round(8 + this.level * 5.2 + Math.pow(this.level, 1.55));
+      this.expNext = expNeedFor(this.level);
       this.rings.push({ x: this.px, y: this.py, radius: 10, maxRadius: 150, life: 0.65, color: "#F2D98C", width: 7 });
       this.pillars.push({ x: this.px, y: this.py, life: 1.05, maxLife: 1.05, color: "#F2D98C", width: 58, height: 360 });
       for (let i = 0; i < 18; i++) this.spawnParticle(this.px + rand(-22, 22), this.py + 12, rand(-24, 24), rand(-190, -110), rand(0.5, 0.9), rand(3, 5.5), "#F2D98C", -60, "star");
@@ -1115,9 +1191,10 @@ export class Engine {
     for (const def of WEAPONS) {
       const owned = this.weapons.find((w) => w.id === def.id);
       if (owned && owned.level < 5) {
-        pool.push({ weight: 26, choice: { kind: "weapon", id: def.id, title: def.name, icon: def.icon, desc: def.desc, rarity: owned.level >= 3 ? "史詩" : "稀有", tag: `Lv.${owned.level} → Lv.${owned.level + 1}` } });
+        // 範圍/群體技能出現率提高：升級權重 26→36、新武器權重 ×1.5→×2.7
+        pool.push({ weight: def.aoe ? 36 : 26, choice: { kind: "weapon", id: def.id, title: def.name, icon: def.icon, desc: def.desc, rarity: owned.level >= 3 ? "史詩" : "稀有", tag: def.aoe ? `🌊 範圍 Lv.${owned.level} → Lv.${owned.level + 1}` : `Lv.${owned.level} → Lv.${owned.level + 1}` } });
       } else if (!owned && this.weapons.length < 6) {
-        pool.push({ weight: def.rarity * 1.5, choice: { kind: "weapon", id: def.id, title: def.name, icon: def.icon, desc: def.desc, rarity: def.rarity <= 7 ? "史詩" : "稀有", tag: "新武器" } });
+        pool.push({ weight: def.rarity * (def.aoe ? 2.7 : 1.5), choice: { kind: "weapon", id: def.id, title: def.name, icon: def.icon, desc: def.desc, rarity: def.rarity <= 7 ? "史詩" : "稀有", tag: def.aoe ? "🌊 範圍・新武器" : "新武器" } });
       }
     }
     for (const def of PASSIVES) {
@@ -1136,6 +1213,14 @@ export class Engine {
       for (let i = 0; i < pool.length; i++) { r -= pool[i]!.weight; if (r <= 0) { idx = i; break; } }
       picks.push(pool[idx]!.choice);
       pool.splice(idx, 1);
+    }
+    // 保底：三選一至少出現一張範圍/群體技能（池中有可用範圍技時）
+    const aoeIds = new Set(WEAPONS.filter((w) => w.aoe).map((w) => w.id));
+    if (!picks.some((c) => (c.kind === "weapon" || c.kind === "evolve") && aoeIds.has(c.id))) {
+      const aoePool = pool.filter((pp) => pp.choice.kind === "weapon" && aoeIds.has(pp.choice.id));
+      if (aoePool.length && picks.length >= 3) {
+        picks[2] = aoePool[Math.floor(Math.random() * aoePool.length)]!.choice;
+      }
     }
     while (picks.length < 3) {
       picks.push(picks.length % 2 === 0
@@ -1160,7 +1245,7 @@ export class Engine {
       if (owned) { owned.evolved = true; owned.level = 5; }
       audio.evolve();
       this.cb.onBanner(`🌟 ${weaponById(choice.id).evolveName}！`, "武器進化完成");
-      this.shake = Math.max(this.shake, 6);
+      this.addShake(6);
       this.rings.push({ x: this.px, y: this.py, radius: 12, maxRadius: 240, life: 0.75, color: "#F2C84B", width: 10 });
       this.pillars.push({ x: this.px, y: this.py, life: 1.3, maxLife: 1.3, color: "#F2C84B", width: 72, height: 420 });
       for (let i = 0; i < 34; i++) {
@@ -1198,7 +1283,8 @@ export class Engine {
       if (size < 17) return; // 滿版時保留暴擊/玩家等重要數字
       this.texts.shift();
     }
-    this.texts.push({ x, y, vy: -62, life: 0.75, text, color, size });
+    const life = size >= 24 ? 0.95 : 0.78;
+    this.texts.push({ x, y, vx: rand(-26, 26), vy: size >= 24 ? -86 : -66, life, maxLife: life, text, color, size });
   }
   private updateFx(dt: number) {
     // 原地壓縮 + 粒子回收進物件池，避免每幀 filter 配置新陣列造成 GC 抖動
@@ -1213,7 +1299,7 @@ export class Engine {
     w = 0;
     for (let i = 0; i < this.texts.length; i++) {
       const t = this.texts[i]!;
-      t.life -= dt; t.y += t.vy * dt; t.vy *= Math.pow(0.02, dt);
+      t.life -= dt; t.x += t.vx * dt; t.y += t.vy * dt; t.vy *= Math.pow(0.02, dt); t.vx *= Math.pow(0.02, dt);
       if (t.life > 0) this.texts[w++] = t;
     }
     this.texts.length = w;
@@ -1244,8 +1330,9 @@ export class Engine {
   private render() {
     const c = this.ctx;
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const shX = this.shake ? rand(-this.shake, this.shake) : 0;
-    const shY = this.shake ? rand(-this.shake, this.shake) : 0;
+    const shAmp = this.shakeEnabled ? this.shake : 0;
+    const shX = shAmp ? rand(-shAmp, shAmp) : 0;
+    const shY = shAmp ? rand(-shAmp, shAmp) : 0;
     const camX = this.camX - W / 2 + shX;
     const camY = this.camY - H / 2 + shY;
     const sx = (x: number) => x - camX;
@@ -1271,11 +1358,17 @@ export class Engine {
       const x = sx(z.x), y = sy(z.y);
       const poison = z.kind === "poison";
       const fire = z.kind === "fire";
+      const storm = z.kind === "storm";
+      const frost = z.kind === "frost";
       const g = c.createRadialGradient(x, y, 4, x, y, z.radius);
       if (fire) {
         g.addColorStop(0, "rgba(248,190,90,0.46)");
         g.addColorStop(0.62, "rgba(242,120,62,0.34)");
         g.addColorStop(1, "rgba(198,80,45,0.06)");
+      } else if (storm) {
+        g.addColorStop(0, "rgba(248,224,140,0.44)");
+        g.addColorStop(0.62, "rgba(184,162,232,0.32)");
+        g.addColorStop(1, "rgba(140,120,200,0.06)");
       } else if (poison) {
         g.addColorStop(0, "rgba(168,216,138,0.42)");
         g.addColorStop(0.62, "rgba(120,190,105,0.30)");
@@ -1288,7 +1381,7 @@ export class Engine {
       c.fillStyle = g;
       c.beginPath(); c.arc(x, y, z.radius, 0, TAU); c.fill();
       // 旋轉虛線外圈 + 內圈
-      c.strokeStyle = fire ? "rgba(220,100,50,0.78)" : poison ? "rgba(90,160,80,0.72)" : "rgba(90,150,190,0.72)";
+      c.strokeStyle = fire ? "rgba(220,100,50,0.78)" : poison ? "rgba(90,160,80,0.72)" : storm ? "rgba(150,120,210,0.8)" : "rgba(90,170,215,0.8)";
       c.lineWidth = 3; c.setLineDash([13, 9]); c.lineDashOffset = -this.time * 36;
       c.beginPath(); c.arc(x, y, z.radius, 0, TAU); c.stroke();
       c.setLineDash([5, 11]); c.lineDashOffset = this.time * 24;
@@ -1307,10 +1400,10 @@ export class Engine {
         c.fillStyle = "rgba(255,255,255,0.75)";
         c.beginPath(); c.arc(bx - br * 0.32, by - br * 0.34, br * 0.30, 0, TAU); c.fill();
       }
-      if (poison || fire) {
+      if (poison || fire || storm || frost) {
         c.font = "19px serif"; c.textAlign = "center"; c.textBaseline = "middle";
         c.globalAlpha = 0.72;
-        c.fillText(fire ? "🔥" : "☠️", x, y - z.radius * 0.52 + Math.sin(this.time * 2.2) * 3);
+        c.fillText(fire ? "🔥" : poison ? "☠️" : storm ? "🌩️" : "❄️", x, y - z.radius * 0.52 + Math.sin(this.time * 2.2) * 3);
         c.globalAlpha = 1;
       }
     }
@@ -1778,7 +1871,7 @@ export class Engine {
         c.beginPath(); c.arc(12.5, -12.5, 4.4, 0, TAU); c.fill();
         c.fillStyle = "rgba(255,246,214,0.95)";
         c.beginPath(); c.arc(12.5, -12.5, 2.1, 0, TAU); c.fill();
-      } else if (p.kind === "fireball") {
+      } else if (p.kind === "fireball" || p.kind === "meteor") {
         // Boss 萬箭齊發火球：放大 + 紅色光暈圈，同樣一眼可見
         const pulse = 1 + Math.sin(this.time * 12 + p.x * 0.06) * 0.10;
         const halo = c.createRadialGradient(0, 0, 2, 0, 0, 34 * pulse);
@@ -1788,7 +1881,7 @@ export class Engine {
         c.beginPath(); c.arc(0, 0, 34 * pulse, 0, TAU); c.fill();
         c.strokeStyle = "rgba(232,58,30,0.75)"; c.lineWidth = 2.6;
         c.beginPath(); c.arc(0, 0, 19 * pulse, 0, TAU); c.stroke();
-        c.scale(1.38, 1.38);
+        c.scale(p.kind === "meteor" ? 1.85 : 1.38, p.kind === "meteor" ? 1.85 : 1.38);
         const flick = Math.sin(this.time * 22 + p.x * 0.1) * 2.2;
         const flame = c.createRadialGradient(3, 0, 1, 0, 0, 17 + flick);
         flame.addColorStop(0, "#FFF3D6"); flame.addColorStop(0.38, "#F8C86A");
@@ -2108,7 +2201,8 @@ export class Engine {
     c.textAlign = "center"; c.textBaseline = "middle";
     for (const t of this.texts) {
       const crit = t.text.endsWith("!");
-      const pop = 1 + Math.max(0, t.life - 0.52) * (crit ? 1.5 : 1.05);
+      const age = 1 - t.life / t.maxLife;
+      const pop = 1 + Math.max(0, 0.34 - age) * (crit ? 2.6 : 1.9);
       c.globalAlpha = Math.min(1, t.life * 2.8);
       c.font = `900 ${Math.round(t.size * pop)}px "Zen Maru Gothic", "Noto Sans TC", sans-serif`;
       c.strokeStyle = crit ? "rgba(122,66,20,0.88)" : "rgba(51,65,59,0.78)";
@@ -2136,7 +2230,7 @@ export class Engine {
     const cx = sx(this.px), cy = sy(this.py);
     for (const w of this.weapons) {
       if (w.id === "bagua") {
-        const r = (78 + w.level * 9) * this.areaMul * (w.evolved ? 1.35 : 1);
+        const r = (88 + w.level * 10) * this.areaMul * (w.evolved ? 1.35 : 1);
         // 陣面輝光
         const g = c.createRadialGradient(cx, cy, 6, cx, cy, r);
         g.addColorStop(0, "rgba(168,216,232,0.10)");
@@ -3038,14 +3132,14 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     audio.shoot();
     for (let i = 0; i < count; i++) {
       const spread = count > 1 ? (i - (count - 1) / 2) * 0.13 : 0;
-      e.fire({ x: e.px, y: e.py - 10, angle: base + spread, speed: 640, dmg: 15 + w.level * 6.5, kind: "spear", color: "#8FC4E8", pierce: 2 + w.level + (w.evolved ? 6 : 0), radius: 15, knock: 150, homing: w.evolved ? 3.4 : 0, life: 0.78 });
+      e.fire({ x: e.px, y: e.py - 10, angle: base + spread, speed: 640, dmg: 15 + w.level * 6.5, kind: "spear", color: "#8FC4E8", pierce: 2 + w.level + (w.evolved ? 6 : 0), radius: 18, knock: 185, homing: w.evolved ? 3.4 : 0, life: 0.78, spin: w.evolved ? 44 : 0 });
     }
   },
   guan_dao(e, w) {
     if (w.timer > 0) return;
     w.timer = (w.evolved ? 0.85 : 1.25) * e.cdMul;
     w.side *= -1;
-    const radius = (128 + w.level * 15) * e.areaMul * (w.evolved ? 1.3 : 1);
+    const radius = (144 + w.level * 17) * e.areaMul * (w.evolved ? 1.3 : 1);
     const dmg = 26 + w.level * 12;
     if (w.evolved) {
       e.slashArc(0, TAU, radius, dmg, 320, "#7FB88E");
@@ -3071,7 +3165,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     }
     if (w.evolved) {
       e.rings.push({ x: e.px, y: e.py, radius: 16, maxRadius: radius * 1.15, life: 0.4, color: "#D8B88C", width: 8 });
-      e.shake = Math.max(e.shake, 3);
+      e.addShake(3);
     }
     audio.slash();
   },
@@ -3083,7 +3177,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     audio.shoot();
     for (let i = 0; i < count; i++) {
       const spread = (i - (count - 1) / 2) * 0.16;
-      e.fire({ x: e.px, y: e.py - 12, angle: base + spread, speed: 470, dmg: 13 + w.level * 6, kind: "wind", color: w.evolved ? "#F2A65A" : "#BFE3D8", pierce: 2 + Math.floor(w.level / 2), radius: 19 * e.areaMul, knock: 170, slow: 1.6, burn: w.evolved ? 16 + w.level * 5 : 0, life: 1.0 });
+      e.fire({ x: e.px, y: e.py - 12, angle: base + spread, speed: 470, dmg: 13 + w.level * 6, kind: "wind", color: w.evolved ? "#F2A65A" : "#BFE3D8", pierce: 2 + Math.floor(w.level / 2), radius: 23 * e.areaMul, knock: 200, slow: 1.6, burn: w.evolved ? 16 + w.level * 5 : 0, life: 1.0 });
     }
   },
   charm(e, w) {
@@ -3119,13 +3213,13 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
       e.slashArc(base, 3.4, radius, dmg, 380, "#E88C7A");
       e.slashArc(base + Math.PI, 2.2, radius * 0.85, dmg * 0.75, 340, "#E88C7A");
     }
-    e.shake = Math.max(e.shake, 2.4);
+    e.addShake(2.4);
   },
   bagua(e, w, dt) {
     w.angle += dt * 2.4;
     if (w.timer > 0) return;
     w.timer = 0.34;
-    const radius = (78 + w.level * 9) * e.areaMul * (w.evolved ? 1.35 : 1);
+    const radius = (88 + w.level * 10) * e.areaMul * (w.evolved ? 1.35 : 1);
     const dps = (15 + w.level * 8) * (w.evolved ? 1.7 : 1);
     for (const en of e.enemiesNear(e.px, e.py, radius)) {
       if (en.charmedT > 0) continue;
@@ -3148,7 +3242,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     audio.shoot();
     for (let i = 0; i < shots; i++) {
       const base = aimAngle(e) + rand(-0.09, 0.09) + (shots > 1 ? (i - (shots - 1) / 2) * 0.07 : 0);
-      e.fire({ x: e.px, y: e.py - 12, angle: base, speed: 720, dmg: 11 + w.level * 5.5, kind: "arrow", color: "#C9A86A", pierce: w.evolved ? 3 : Math.floor(w.level / 3), radius: 11, knock: 70, life: 0.95 });
+      e.fire({ x: e.px, y: e.py - 12, angle: base, speed: 720, dmg: 11 + w.level * 5.5, kind: "arrow", color: "#C9A86A", pierce: w.evolved ? 3 : Math.floor(w.level / 3), radius: 12, knock: 85, life: 0.95, spin: w.evolved ? 48 : 0 });
     }
   },
   thunder(e, w) {
@@ -3163,8 +3257,8 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
       e.bolts.push({ x1: t.x + rand(-36, 36), y1: t.y - 230, x2: t.x, y2: t.y - 8, life: 0.26 });
       e.damageEnemy(t, 30 + w.level * 14, 90, 0, -0.3);
       // 連鎖
-      const chainN = w.evolved ? 3 : 1;
-      const near = e.enemiesNear(t.x, t.y, 150).filter((en) => en !== t && en.charmedT <= 0).slice(0, chainN);
+      const chainN = w.evolved ? 4 : 2;
+      const near = e.enemiesNear(t.x, t.y, 178).filter((en) => en !== t && en.charmedT <= 0).slice(0, chainN);
       for (const n of near) {
         e.bolts.push({ x1: t.x, y1: t.y - 10, x2: n.x, y2: n.y - 8, life: 0.22 });
         e.damageEnemy(n, (30 + w.level * 14) * 0.55, 60, 0, -0.2);
@@ -3177,12 +3271,12 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     if (w.timer > 0) return;
     w.timer = 0.16;
     const count = w.evolved ? 4 : 2;
-    const r = (66 + w.level * 6) * e.areaMul;
+    const r = (74 + w.level * 7) * e.areaMul;
     const dmg = (13 + w.level * 7) * (w.evolved ? 1.45 : 1);
     for (let i = 0; i < count; i++) {
       const a = w.angle + (i / count) * TAU;
       const x = e.px + Math.cos(a) * r, y = e.py + Math.sin(a) * r;
-      for (const en of e.enemiesNear(x, y, 30)) {
+      for (const en of e.enemiesNear(x, y, 37)) {
         if (en.charmedT > 0) continue;
         const last = e.orbitHitCd.get(en) ?? 0;
         if (e.time - last < 0.34) continue;
@@ -3214,7 +3308,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
       const t = e.nearestEnemy(e.px, e.py, 560);
       const x = t ? t.x + rand(-60, 60) : e.px + rand(-200, 200);
       const y = t ? t.y + rand(-60, 60) : e.py + rand(-200, 200);
-      e.zones.push({ x, y, radius: (74 + w.level * 11) * e.areaMul * (w.evolved ? 1.4 : 1), dps: (16 + w.level * 9) * (w.evolved ? 1.8 : 1), life: 3.6, kind: "poison", tick: 0 });
+      e.zones.push({ x, y, radius: (84 + w.level * 12) * e.areaMul * (w.evolved ? 1.4 : 1), dps: (16 + w.level * 9) * (w.evolved ? 1.8 : 1), life: 3.6, kind: "poison", tick: 0 });
     }
     audio.charm();
   },
@@ -3239,7 +3333,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     if (w.timer > 0) return;
     w.timer = (w.evolved ? 1.35 : 1.9) * e.cdMul;
     const waves = w.evolved ? 3 : 1 + Math.floor(w.level / 3);
-    const radius = (150 + w.level * 22) * e.areaMul * (w.evolved ? 1.25 : 1);
+    const radius = (166 + w.level * 24) * e.areaMul * (w.evolved ? 1.25 : 1);
     audio.charm();
     for (let i = 0; i < waves; i++) {
       const r = radius * (0.55 + i * 0.34);
@@ -3259,7 +3353,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     if (w.timer > 0) return;
     w.timer = (w.evolved ? 1.25 : 1.7) * e.cdMul;
     const waves = w.evolved ? 3 : 1 + Math.floor(w.level / 3);
-    const radius = (165 + w.level * 24) * e.areaMul * (w.evolved ? 1.22 : 1);
+    const radius = (182 + w.level * 26) * e.areaMul * (w.evolved ? 1.22 : 1);
     const dmg = 22 + w.level * 11;
     audio.charm();
     for (let i = 0; i < waves; i++) {
@@ -3325,7 +3419,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
         pierce: 999, radius: 40, knock: 620, life: 2.1,
       });
     }
-    e.shake = Math.max(e.shake, 2.6);
+    e.addShake(2.6);
   },
   longbow(e, w) {
     if (w.timer > 0) return;
@@ -3343,7 +3437,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
       e.fire({
         x: e.px, y: e.py - 12, angle: a, speed: 1050, dmg: 46 + w.level * 20,
         kind: "arrow", color: "#E8C84A", pierce: 1 + Math.floor(w.level / 2) + (w.evolved ? 3 : 0),
-        radius: 13, knock: 260, life: 1.0, critBonus: 0.35, critMul: 2.6,
+        radius: 14, knock: 300, life: 1.0, critBonus: 0.35, critMul: 2.6, spin: 54,
       });
     }
   },
@@ -3363,5 +3457,105 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
         knock: 130, homing: 2.6, life: 0.92,
       });
     }
+  },
+
+  frost_nova(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.9 : 2.6) * e.cdMul;
+    const radius = (152 + w.level * 23) * e.areaMul * (w.evolved ? 1.3 : 1);
+    const dmg = 24 + w.level * 12;
+    audio.charm();
+    const nova = (r: number, d: number) => {
+      e.rings.push({ x: e.px, y: e.py, radius: 16, maxRadius: r, life: 0.55, color: "#8FD8F2", width: 9 });
+      e.rings.push({ x: e.px, y: e.py, radius: 8, maxRadius: r * 0.66, life: 0.45, color: "#E4F6FD", width: 6 });
+      let hits = 0;
+      for (const en of e.enemiesNear(e.px, e.py, r)) {
+        if (en.charmedT > 0) continue;
+        const dd = Math.hypot(en.x - e.px, en.y - e.py) || 1;
+        e.damageEnemy(en, d, 300, (en.x - e.px) / dd, (en.y - e.py) / dd, { slow: 2.4 });
+        hits++;
+      }
+      if (hits >= 8) e.addShake(3.5);
+    };
+    nova(radius, dmg);
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * TAU;
+      e.spawnParticle(e.px + Math.cos(a) * radius * rand(0.4, 0.95), e.py + Math.sin(a) * radius * rand(0.4, 0.95),
+        Math.cos(a) * rand(40, 130), rand(-70, -25), 0.6, rand(3, 5.5), "#D8F2FC", -36, "star");
+    }
+    if (w.evolved) {
+      nova(radius * 0.62, dmg * 0.7);
+      e.zones.push({ x: e.px, y: e.py, radius: radius * 0.78, dps: 20 + w.level * 8, life: 2.8, kind: "frost", tick: 0 });
+    }
+  },
+  fire_rain(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.7 : 2.4) * e.cdMul;
+    const meteors = 3 + w.level + (w.evolved ? 3 : 0);
+    audio.shoot();
+    // 目標：優先砸向敵群（隨機取附近敵人位置），無敵時砸向周圍
+    const pool = e.enemies.filter((en) => !en.dead && en.charmedT <= 0 && Math.hypot(en.x - e.px, en.y - e.py) < 640);
+    for (let i = 0; i < meteors; i++) {
+      const t = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
+      const tx = t ? t.x + rand(-70, 70) : e.px + rand(-300, 300);
+      const ty = t ? t.y + rand(-60, 60) : e.py + rand(-240, 240);
+      e.fire({
+        x: tx + rand(-36, 36), y: ty - 330, angle: Math.PI / 2 + rand(-0.08, 0.08), speed: 640,
+        dmg: 30 + w.level * 14, kind: "meteor", color: "#F28C4B", pierce: 0,
+        radius: 18, knock: 320, life: 0.52, spin: (w.evolved ? 104 : 86) + w.level * 4,
+        burn: w.evolved ? 22 + w.level * 7 : 0,
+      });
+    }
+  },
+  arrow_rain(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.5 : 2.2) * e.cdMul;
+    const arrows = (w.evolved ? 22 : 10) + w.level * 3;
+    const base = aimAngle(e);
+    audio.shoot();
+    e.addText(e.px, e.py - 62, "🏹 萬箭齊發！", "#FFF3D6", 19);
+    for (let i = 0; i < arrows; i++) {
+      const spread = w.evolved ? (i / arrows) * TAU : (i / Math.max(1, arrows - 1) - 0.5) * 1.65 + rand(-0.05, 0.05);
+      e.fire({
+        x: e.px + rand(-14, 14), y: e.py - 14 + rand(-8, 8), angle: base + spread, speed: rand(620, 740),
+        dmg: 14 + w.level * 6.5, kind: "arrow", color: "#C9A86A",
+        pierce: 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0), radius: 13, knock: 110, life: 0.92,
+      });
+    }
+    e.addShake(2.2);
+  },
+  whirlwind(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 1.1 : 1.6) * e.cdMul;
+    const radius = (142 + w.level * 21) * e.areaMul * (w.evolved ? 1.3 : 1);
+    const dmg = 22 + w.level * 11;
+    e.slashArc(e.time * 2.2, TAU, radius, dmg, 540, "#A8D8B0");
+    e.rings.push({ x: e.px, y: e.py, radius: 18, maxRadius: radius * 1.06, life: 0.5, color: "#A8D8B0", width: 8 });
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * TAU;
+      e.spawnParticle(e.px + Math.cos(a) * radius * rand(0.5, 0.95), e.py + Math.sin(a) * radius * rand(0.5, 0.95),
+        -Math.sin(a) * rand(120, 240), Math.cos(a) * rand(60, 140) - 30, 0.45, rand(3, 5), "#CDEBD2", 30, "leaf");
+    }
+    if (w.evolved) {
+      e.slashArc(e.time * 2.2 + Math.PI / 3, TAU, radius * 0.64, dmg * 0.7, 480, "#D8F2DC");
+      for (let i = 0; i < 8; i++) {
+        e.fire({ x: e.px, y: e.py - 10, angle: (i / 8) * TAU + e.time, speed: 430, dmg: dmg * 0.55, kind: "wind", color: "#A8D8B0", pierce: 4, radius: 21, knock: 240, slow: 0.9, life: 0.85 });
+      }
+    }
+  },
+  lightning_field(e, w) {
+    if (w.timer > 0) return;
+    w.timer = (w.evolved ? 2.0 : 2.8) * e.cdMul;
+    const t = e.nearestEnemy(e.px, e.py, 600);
+    const x = t ? t.x : e.px + rand(-160, 160);
+    const y = t ? t.y : e.py + rand(-140, 140);
+    const radius = (132 + w.level * 19) * e.areaMul * (w.evolved ? 1.32 : 1);
+    e.zones.push({
+      x, y, radius, dps: (w.evolved ? 62 : 42) + w.level * 11,
+      life: w.evolved ? 4.2 : 3.4, kind: "storm", tick: 0,
+    });
+    e.rings.push({ x, y, radius: 14, maxRadius: radius, life: 0.55, color: "#F8D66E", width: 8 });
+    audio.thunder();
+    e.addText(x, y - radius * 0.55, "🌩️ 落雷陣！", "#F8E68C", 19);
   },
 };

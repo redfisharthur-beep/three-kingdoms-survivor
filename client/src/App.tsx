@@ -63,12 +63,21 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
       bg.addColorStop(1, hero.colors.robe + "4D");
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
-      // 地面光暈
-      const ground = ctx.createRadialGradient(cx, cy + R * 0.62, 2, cx, cy + R * 0.62, R * 0.72);
+      // 構圖參數（每位武將不同：位移、遠近、傾斜、朝向、留白側）
+      const comp = hero.visual?.portrait ?? { dx: 0, dy: 0, scale: 1, tilt: 0, glowSide: 1 as const };
+      const glowSide = comp.glowSide ?? 1;
+      // 留白側大光暈（構圖呼吸感，各角色左右不同）
+      const sideGlow = ctx.createRadialGradient(cx + glowSide * R * 0.55, cy - R * 0.38, 2, cx + glowSide * R * 0.55, cy - R * 0.38, R * 0.85);
+      sideGlow.addColorStop(0, glow + "38");
+      sideGlow.addColorStop(1, glow + "00");
+      ctx.fillStyle = sideGlow;
+      ctx.fillRect(0, 0, size, size);
+      // 地面光暈（隨角色位移）
+      const ground = ctx.createRadialGradient(cx + comp.dx * size, cy + R * 0.62, 2, cx + comp.dx * size, cy + R * 0.62, R * 0.72);
       ground.addColorStop(0, glow + "4D");
       ground.addColorStop(1, glow + "00");
       ctx.fillStyle = ground;
-      ctx.beginPath(); ctx.ellipse(cx, cy + R * 0.62, R * 0.72, R * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + comp.dx * size, cy + R * 0.62, R * 0.72, R * 0.24, 0, 0, Math.PI * 2); ctx.fill();
       // 少量漂浮光塵
       for (let i = 0; i < 4; i++) {
         const px = cx + Math.sin(t / 1300 + i * 2.35) * R * (0.5 + (i % 2) * 0.22);
@@ -86,7 +95,7 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
       ctx.beginPath(); ctx.arc(cx, cy, R - 5.4, 0, Math.PI * 2); ctx.stroke();
       // 姓氏圓徽
       const badgeR = Math.max(10, R * 0.20);
-      const badgeX = cx + R * 0.62, badgeY = cy + R * 0.60;
+      const badgeX = cx - (hero.visual?.portrait?.glowSide ?? 1) * R * 0.62, badgeY = cy + R * 0.60;
       ctx.beginPath(); ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
       ctx.fillStyle = hero.colors.accent; ctx.fill();
       ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 2.2; ctx.stroke();
@@ -94,18 +103,22 @@ function HeroPortrait({ hero, size = 92, locked = false }: { hero: HeroDef; size
       ctx.font = `900 ${Math.round(badgeR * 1.05)}px "Zen Maru Gothic", "Noto Sans TC", sans-serif`;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(hero.name.slice(0, 1), badgeX, badgeY + 1);
-      // 武將本體（定期揮武姿勢）
-      const cycle = (t % 3400) / 3400;
+      // 武將本體（定期揮武姿勢；相位依角色錯開，構圖依 portrait 參數變化）
+      const comp2 = hero.visual?.portrait ?? { dx: 0, dy: 0, scale: 1, tilt: 0 };
+      const phaseOff = [...hero.id].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 3400;
+      const cycle = ((t + phaseOff) % 3400) / 3400;
       const attack = cycle < 0.16 ? 1 - cycle / 0.16 : 0;
       ctx.save();
       if (locked) ctx.filter = "grayscale(0.92) opacity(0.52)";
-      drawHero(ctx, hero, cx, cy + size * 0.10, 1, t / 250, false, size / 70,
-        { time: t / 1000, attack: locked ? 0 : attack, portrait: true });
+      ctx.translate(cx + comp2.dx * size, cy + size * 0.10 + comp2.dy * size);
+      ctx.rotate(comp2.tilt);
+      drawHero(ctx, hero, 0, 0, comp2.flip ? -1 : 1, t / 250 + phaseOff / 900, false, (size / 70) * comp2.scale,
+        { time: t / 1000 + phaseOff / 1000, attack: locked ? 0 : attack, portrait: true });
       ctx.restore();
       if (locked) {
         ctx.font = `${Math.round(size * 0.30)}px serif`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("🔒", cx + R * 0.52, cy + R * 0.55);
+        ctx.fillText("🔒", cx - (hero.visual?.portrait?.glowSide ?? 1) * R * 0.52, cy + R * 0.55);
       }
     };
     raf = requestAnimationFrame(draw);
@@ -408,6 +421,10 @@ export function App() {
     audio.init(); audio.setMuted(next.muted);
     persist(next);
   };
+  const toggleShake = () => {
+    audio.init(); audio.click();
+    persist({ ...profile, shake: profile.shake === false });
+  };
 
   const handleRunEnd = useCallback((r: RunResult): { newAchievements: string[]; bonus: number } => {
     const p = profileRef.current;
@@ -460,6 +477,7 @@ export function App() {
         onExit={() => { setInGame(false); audio.startMenuBgm(); }}
         onRunEnd={handleRunEnd}
         onToggleMute={toggleMute}
+        onToggleShake={toggleShake}
       />
     );
   }
@@ -485,10 +503,16 @@ export function App() {
           <div className="panel-gloss flex items-center gap-2 rounded-full bg-[var(--surface)] px-4 py-2 font-bold ring-1 ring-[var(--border)]">
             🏆 勝場 {profile.wins}・最佳 {fmtTime(profile.bestTime)}
           </div>
-          <button type="button" onClick={toggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
-            className="panel-gloss ml-auto rounded-full bg-[var(--surface)] px-4 py-2 text-lg ring-1 ring-[var(--border)]">
-            {profile.muted ? "🔇" : "🔊"}
-          </button>
+          <span className="ml-auto flex gap-2">
+            <button type="button" onClick={toggleShake} aria-label={profile.shake === false ? "開啟螢幕震動" : "關閉螢幕震動"} aria-pressed={profile.shake !== false}
+              className="panel-gloss rounded-full bg-[var(--surface)] px-4 py-2 text-lg ring-1 ring-[var(--border)]">
+              {profile.shake === false ? "📴 震動關" : "📳 震動開"}
+            </button>
+            <button type="button" onClick={toggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
+              className="panel-gloss rounded-full bg-[var(--surface)] px-4 py-2 text-lg ring-1 ring-[var(--border)]">
+              {profile.muted ? "🔇" : "🔊"}
+            </button>
+          </span>
         </div>
 
         <h1 className="anim-title mt-4 text-center text-5xl font-black leading-tight text-[var(--text)]">
@@ -860,13 +884,14 @@ bunx wrangler pages deploy dist`}</pre>
 // ============================================================
 // 遊戲畫面：Canvas + HUD + 虛擬搖桿 + 升級三選一 + 結算
 // ============================================================
-function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
+function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onToggleShake }: {
   hero: HeroDef;
   map: (typeof MAPS)[number];
   profile: Profile;
   onExit: () => void;
   onRunEnd: (r: RunResult) => { newAchievements: string[]; bonus: number };
   onToggleMute: () => void;
+  onToggleShake: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -908,6 +933,8 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
     return () => { engine.destroy(); engineRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { engineRef.current?.setShakeEnabled(profile.shake !== false); }, [profile.shake]);
 
   const togglePause = useCallback(() => {
     const engine = engineRef.current;
@@ -1113,6 +1140,16 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute }: {
             <button type="button" onClick={togglePause} className="btn-gloss mt-5 w-full rounded-2xl bg-gradient-to-b from-[#74A887] to-[#4E7A5E] px-4 py-3 text-2xl font-black text-white shadow-lg">
               ▶️ 繼續戰鬥
             </button>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" onClick={onToggleShake} aria-label={profile.shake === false ? "開啟螢幕震動" : "關閉螢幕震動"} aria-pressed={profile.shake !== false}
+                className="btn-gloss rounded-2xl bg-gradient-to-b from-[#F4EAD2] to-[#E0D2AE] px-3 py-2.5 text-lg font-black text-[#6E5A2E] shadow">
+                {profile.shake === false ? "📴 震動：關" : "📳 震動：開"}
+              </button>
+              <button type="button" onClick={onToggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
+                className="btn-gloss rounded-2xl bg-gradient-to-b from-[#F4EAD2] to-[#E0D2AE] px-3 py-2.5 text-lg font-black text-[#6E5A2E] shadow">
+                {profile.muted ? "🔇 音效：關" : "🔊 音效：開"}
+              </button>
+            </div>
             <button type="button" onClick={onExit} className="btn-gloss mt-2 w-full rounded-2xl bg-gradient-to-b from-[#F4EAD2] to-[#E0D2AE] px-4 py-3 text-xl font-black text-[#6E5A2E] shadow">
               🏳️ 撤退（本局不結算）
             </button>

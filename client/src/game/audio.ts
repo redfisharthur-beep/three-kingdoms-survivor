@@ -155,21 +155,33 @@ class GameAudio {
   }
   slash() {
     if (this.throttle("slash", 90)) return;
-    if (!this.sample(this.pick(["slash1", "slash2", "slash3"]), 0.34, 0.92 + Math.random() * 0.22)) {
+    if (!this.sample(this.pick(["slash1", "slash2", "slash3"]), 0.36, 0.92 + Math.random() * 0.22)) {
       this.noise(0.12, 0.09, 2400);
     }
+    this.noise(0.1, 0.035, 3400); // 破空高頻層
   }
   hit() {
-    if (this.throttle("hit", 60)) return;
-    if (!this.sample(this.pick(["hit1", "hit2"]), 0.26, 0.94 + Math.random() * 0.18)) {
+    if (this.throttle("hit", 55)) return;
+    if (!this.sample(this.pick(["hit1", "hit2"]), 0.3, 0.94 + Math.random() * 0.18)) {
       this.noise(0.05, 0.05, 900);
     }
+    this.tone(150 + Math.random() * 40, 0.07, "sine", 0.05, -70); // 低頻肉感層
+  }
+  /** 暴擊：金屬脆響 + 上揚音 + 重擊低頻，層次明顯高於普通命中 */
+  crit() {
+    if (this.throttle("crit", 70)) { this.hit(); return; }
+    this.sample("hit2", 0.42, 1.35);
+    this.noise(0.09, 0.09, 4200);
+    this.tone(880, 0.14, "triangle", 0.09, 660);
+    this.tone(110, 0.16, "sine", 0.13, -55);
   }
   kill() {
-    if (this.throttle("kill", 80)) return;
-    if (!this.sample("hit2", 0.34, 0.72)) {
+    if (this.throttle("kill", 70)) return;
+    if (!this.sample("hit2", 0.38, 0.68)) {
       this.tone(320, 0.12, "square", 0.045, -200); this.noise(0.08, 0.05, 600);
     }
+    this.tone(96, 0.18, "sine", 0.11, -48); // 擊殺悶響
+    this.noise(0.1, 0.045, 500);
   }
   hurt() {
     if (this.throttle("hurt", 200)) return;
@@ -200,9 +212,11 @@ class GameAudio {
   }
   explosion() {
     if (this.throttle("boom", 120)) return;
-    if (!this.sample("explosion", 0.55, 0.9 + Math.random() * 0.15)) {
-      this.noise(0.35, 0.16, 180); this.tone(90, 0.3, "sine", 0.16, -45);
+    if (!this.sample("explosion", 0.58, 0.9 + Math.random() * 0.15)) {
+      this.noise(0.35, 0.16, 180);
     }
+    this.tone(72, 0.34, "sine", 0.17, -38); // 爆炸次低頻
+    this.noise(0.16, 0.06, 2600);
   }
   thunder() {
     if (this.throttle("thunder", 120)) return;

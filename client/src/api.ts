@@ -117,6 +117,7 @@ function sanitizeProfile(raw: unknown): Profile {
     bestTime: num(p.bestTime, base.bestTime),
     bestKills: num(p.bestKills, base.bestKills),
     muted: typeof p.muted === "boolean" ? p.muted : base.muted,
+    shake: typeof p.shake === "boolean" ? p.shake : base.shake,
   };
 }
 

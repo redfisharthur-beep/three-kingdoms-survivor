@@ -13,6 +13,8 @@ const profileSchema = z.object({
   bestTime: z.number().int().min(0).max(100000),
   bestKills: z.number().int().min(0).max(10000000),
   muted: z.boolean(),
+  // 螢幕震動開關：舊存檔無此欄位，optional 保證相容（讀取時補預設 true）
+  shake: z.boolean().optional(),
 });
 
 const defaultProfile: z.infer<typeof profileSchema> = {
@@ -26,6 +28,7 @@ const defaultProfile: z.infer<typeof profileSchema> = {
   bestTime: 0,
   bestKills: 0,
   muted: false,
+  shake: true,
 };
 
 const runSchema = z.object({
@@ -56,7 +59,7 @@ export const Actions = {
       if (row) {
         try {
           const parsed = profileSchema.safeParse(JSON.parse(row.data));
-          if (parsed.success) profile = parsed.data;
+          if (parsed.success) profile = { ...parsed.data, shake: parsed.data.shake ?? true };
         } catch {
           profile = defaultProfile;
         }
