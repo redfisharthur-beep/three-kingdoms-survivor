@@ -329,6 +329,22 @@ function drawMotif(c: Ctx, motif: string, x: number, y: number, color: string, s
       circle(c, 0, 0, 3.2, color);
       circle(c, -1, -1.1, 1.0, "rgba(255,255,255,0.75)");
       break;
+    case "peach":
+      c.beginPath();
+      c.moveTo(0, -4.6);
+      c.quadraticCurveTo(5.6, -4.2, 5.2, 0.6);
+      c.quadraticCurveTo(4.8, 5.2, 0, 6.0);
+      c.quadraticCurveTo(-4.8, 5.2, -5.2, 0.6);
+      c.quadraticCurveTo(-5.6, -4.2, 0, -4.6);
+      c.fill();
+      c.strokeStyle = "rgba(122,58,72,0.55)"; c.lineWidth = 1.15;
+      c.beginPath(); c.moveTo(0, -4.4); c.quadraticCurveTo(1.6, 0, 0, 5.6); c.stroke();
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(0.6, -4.8); c.quadraticCurveTo(4.6, -7.4, 6.6, -5.2);
+      c.quadraticCurveTo(3.8, -3.4, 0.6, -4.8);
+      c.fill();
+      break;
     default:
       sparkle(c, 0, 0, 5.2, color);
   }
@@ -583,6 +599,27 @@ function drawDaoWeapon(c: Ctx, x: number, y: number, phase: number, attack: numb
   // 刀穗
   curve(c, 0, -16, 5.5, -10 + Math.sin(phase * 2.2) * 1.4, 4.2, -3.5, flash ? "#FFF" : "#C65D4E", 2.0);
   c.restore();
+}
+function drawTwinSwordsWeapon(c: Ctx, x: number, y: number, phase: number, attack: number, flash: boolean) {
+  const sw = weaponSwing(attack);
+  for (const dir of [-1, 1]) {
+    c.save(); c.translate(x + dir * 2.2, y); c.rotate(dir * (0.30 + sw * 0.85) + Math.sin(phase + dir) * 0.05);
+    if (sw > 0.08) {
+      c.strokeStyle = `rgba(168,216,176,${0.5 * sw})`; c.lineWidth = 5.5; c.lineCap = "round";
+      c.beginPath(); c.arc(0, 0, 34, dir > 0 ? -1.5 : Math.PI - 0.2, dir > 0 ? -0.3 : Math.PI + 1.0); c.stroke();
+    }
+    line(c, 0, 9, 0, 1, flash ? "#FFF" : "#6E5640", 3.6);
+    circle(c, 0, 10, 2.4, flash ? "#FFF" : "#D9A441", true);
+    rr(c, -4.6, -1.6, 9.2, 3.2, 1.6, flash ? "#FFF" : "#C9973F", true);
+    const blade = vgrad(c, -36, 0, flash ? "#FFF" : "#F4FAF6", flash ? "#FFF" : "#9FC4AE");
+    c.fillStyle = blade;
+    c.beginPath();
+    c.moveTo(-2.3, -1); c.lineTo(0, -37); c.lineTo(2.3, -1); c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.05; c.stroke();
+    line(c, 0, -34, 0, -3, flash ? "#FFF" : "rgba(110,154,126,0.8)", 1.2);
+    curve(c, 0, 8, dir * 5.5, 13 + Math.sin(phase * 2.2 + dir) * 1.4, dir * 4.2, 18, flash ? "#FFF" : "#C65D4E", 1.8);
+    c.restore();
+  }
 }
 function drawFanWeapon(c: Ctx, x: number, y: number, phase: number, attack: number, flash: boolean) {
   const sw = weaponSwing(attack);
@@ -1015,6 +1052,45 @@ function drawHeroHead(c: Ctx, hero: HeroDef, pal: Palette, phase: number, flash:
       }
       break;
     }
+    case "lord": { // 劉備：進賢冠、冠翼、短鬚、桃紋徽
+      // 短鬚（下頷一圈，不遮臉）
+      const beardG = vgrad(c, hy + 5, hy + 16, shade(pal.hair, 0.16), shade(pal.hair, -0.10));
+      c.fillStyle = beardG;
+      c.beginPath();
+      c.moveTo(-9.2, hy + 1.5);
+      c.quadraticCurveTo(-9.6, hy + 11, -4.2, hy + 14.6);
+      c.quadraticCurveTo(0, hy + 16.2, 4.2, hy + 14.6);
+      c.quadraticCurveTo(9.6, hy + 11, 9.2, hy + 1.5);
+      c.quadraticCurveTo(5.2, hy + 7.6, 0, hy + 7.0);
+      c.quadraticCurveTo(-5.2, hy + 7.6, -9.2, hy + 1.5);
+      c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+      for (let i = -2; i <= 2; i++) {
+        curve(c, i * 3.0, hy + 8.2, i * 3.3, hy + 11.5, i * 2.2, hy + 14.2 - Math.abs(i) * 0.9, alpha(shade(pal.hair, 0.45), 0.5), 1.15);
+      }
+      ellipse(c, 0, hy + 6.9, 3.4, 1.55, shade(pal.hair, -0.05));
+      // 進賢冠（深青冠身 + 冠翼 + 金飾）
+      const cap = vgrad(c, hy - 17, hy - 5, flash ? "#FFF" : "#3E5E4A", flash ? "#FFF" : "#24382C");
+      for (const dir of [-1, 1]) {
+        c.fillStyle = cap;
+        c.beginPath();
+        c.moveTo(dir * 9.8, hy - 8.5);
+        c.quadraticCurveTo(dir * 17.5, hy - 12.5, dir * 18.2, hy - 6.5);
+        c.quadraticCurveTo(dir * 13.5, hy - 4.6, dir * 10.6, hy - 3.4);
+        c.closePath(); c.fill();
+        c.strokeStyle = OUTLINE_SOFT; c.lineWidth = 1; c.stroke();
+        curve(c, dir * 11.5, hy - 8.2, dir * 15, hy - 10.4, dir * 17.2, hy - 7, alpha("#D9A441", 0.9), 1.4);
+      }
+      c.fillStyle = cap;
+      c.beginPath(); c.arc(0, hy - 3.6, 12.3, Math.PI * 1.02, Math.PI * 1.98);
+      c.quadraticCurveTo(0, hy - 12.5, -12.3, hy - 3.6); c.closePath(); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.15; c.stroke();
+      rr(c, -12.5, hy - 8.6, 25, 4.8, 2.4, vgrad(c, hy - 8.6, hy - 3.8, flash ? "#FFF" : "#4E7A5E", flash ? "#FFF" : "#2E4A38"), true);
+      curve(c, -10, hy - 11.2, 0, hy - 14.6, 10, hy - 11.2, alpha("#D9A441", 0.95), 1.6);
+      drawMotif(c, "peach", 0, hy - 13.4, flash ? "#FFF" : "#F2A0B4", 0.62);
+      for (const dir of [-1, 1]) curve(c, dir * 11.9, hy - 5.5, dir * 14.6, hy + 0.5 + Math.sin(phase * 1.6 + dir) * 1.3, dir * 13.2, hy + 5.5, flash ? "#FFF" : "#C65D4E", 2.2);
+      break;
+    }
   }
 }
 
@@ -1064,7 +1140,7 @@ export function drawHero(
   c.translate(x + (hurt > 0 ? Math.sin(time * 72) * 2.1 * hurt * s : 0), y - bob * s);
   c.scale((facing < 0 ? -1 : 1) * s * (1 + hurt * 0.10), s * heightMul * (1 - hurt * 0.13));
   c.rotate(weaponSwing(attack) * 0.07 - hurt * 0.05 + lean);
-  const armor = hero.style === "spear" || hero.style === "dao" || hero.style === "halberd" || hero.style === "eyepatch" || hero.style === "lancer" || hero.style === "archer" || hero.style === "rings";
+  const armor = hero.style === "spear" || hero.style === "dao" || hero.style === "halberd" || hero.style === "eyepatch" || hero.style === "lancer" || hero.style === "archer" || hero.style === "rings" || hero.style === "lord";
   const dress = hero.style === "dancer";
   // 披風 / 絲帶（身後）
   if (hero.style !== "dancer") drawCape(c, pal.cape, walkPhase, bulk, hero.style === "halberd" ? 34 : hero.style === "rings" ? 24 : 30);
@@ -1103,6 +1179,7 @@ export function drawHero(
     case "lancer": drawSpearWeapon(c, hand.hx + 1.5, hand.hy, walkPhase, attack, flash); break;
     case "archer": drawBowWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
     case "rings": drawRingsWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
+    case "lord": drawTwinSwordsWeapon(c, hand.hx + 1, hand.hy, walkPhase, attack, flash); break;
     case "dancer": {
       // 舞袖絲帶 + 花枝
       const wave = Math.sin(walkPhase * 1.7) * 3.6;

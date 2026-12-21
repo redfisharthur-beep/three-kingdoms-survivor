@@ -1,10 +1,23 @@
 {
+  "name": "three-kingdoms-survivor",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.10",
+  "scripts": {
+    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json",
+    "build": "bun run build:server && bun run build:client",
+    "build:server": "cd server && bun build ./src/actions.ts --target=bun --outfile=./dist/actions.js",
+    "build:client": "bun ./client/build.mjs",
+    "build:cf": "bun ./scripts/build-cf.ts",
+    "preview:cf": "bun ./scripts/preview-cf.ts",
+    "dev:cf": "bun run build:cf && bunx wrangler dev",
+    "deploy:cf": "bun run build:cf && bunx wrangler deploy",
+    "prepare:cf": "bun ./scripts/cf-prepare.ts"
+  },
   "dependencies": {
-    "@tanstack/react-query": "5.100.10",
     "drizzle-orm": "0.45.2",
     "react": "19.2.5",
     "react-dom": "19.2.5",
-    "recharts": "2.15.3",
     "zod": "4.4.3"
   },
   "devDependencies": {
@@ -15,18 +28,5 @@
     "tailwindcss": "4.1.13",
     "tailwindcss-safe-area": "1.3.0",
     "typescript": "5.6.3"
-  },
-  "name": "three-kingdoms-survivor",
-  "packageManager": "bun@1.3.10",
-  "private": true,
-  "scripts": {
-    "build": "bun run build:server && bun run build:client",
-    "build:cf": "bun ./scripts/build-cf.ts",
-    "build:client": "bun ./client/build.mjs",
-    "build:server": "cd server && bun build ./src/actions.ts --target=bun --outfile=./dist/actions.js",
-    "deploy:cf": "bun run build:cf && bunx wrangler deploy",
-    "preview:cf": "bun ./scripts/preview-cf.ts",
-    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json"
-  },
-  "type": "module"
+  }
 }

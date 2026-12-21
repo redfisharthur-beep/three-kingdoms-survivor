@@ -91,3 +91,10 @@ Boss 以 `visual.motif`（talisman/tyrant/vanguard/warlord/admiral/strategist/ca
 ## 新增成就
 
 `data.ts` 的 `ACHIEVEMENTS` 加一筆，並在 `App.tsx` 的 `handleRunEnd` 的 `checks` 加判定條件一行。
+
+## 組隊闖關（AI 隊友 / 真人連線）
+
+- **羈絆註冊表**：`data.ts` 的 `TEAM_BONDS`（heroes 集滿 need 名觸發，含全隊增益與合擊名）與 `TEAM_PRESETS`（推薦組合）。新增羈絆只需加一筆；未命中任何羈絆時用「群英薈萃」通用增益。
+- **AI 隊友**：`engine.ts` 的 `Companion`（跟隨陣型、自動攻擊重用 `WEAPON_BEHAVIORS`、撿寶石、避預警/Boss 衝鋒、救援讀條、共享等級自動配裝）。武器行為以 `withCompanion` 暫時切換施放者座標/屬性執行，新增武器自動支援隊友使用。
+- **真人連線**：房主權威。`worker/src/index.ts` 為 Cloudflare Worker＋Durable Objects（`Lobby` 大廳 registry、`Room` 房間：等待室/準備/快照轉發/限流/房主遷移）；`client/src/game/net.ts` 為客戶端（大廳訂閱、房間 WebSocket、自動重連）；引擎 `makeSnapshot`/`applySnapshot` 做快照同步，客人端重用同一渲染器插值顯示。部署與玩法見 README「真人連線怎麼玩」。
+- 平衡：組隊時敵人血量 ×2.15（Boss ×2.3）、生成率 ×1.42；三人擊殺約為單人 3 倍，故共享經驗係數 ×0.75、金幣係數 ×0.52（另加羈絆）避免等級與收益膨脹，8 分鐘關卡與 Boss 機制不變；粒子/投射物/敵人上限與單人共用。

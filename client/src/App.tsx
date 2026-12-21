@@ -2,8 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type RunRecord } from "./api";
 import {
 HEROES, MAPS, WEAPONS, PASSIVES, META_UPGRADES, ACHIEVEMENTS, metaCost,
-weaponById, defaultProfile, type HeroDef, type Profile,
+weaponById, defaultProfile, matchTeamBond, TEAM_PRESETS, type HeroDef, type Profile,
 } from "./game/data";
+import {
+  LobbyClient, RoomClient, probeOnline, createRoom, getPlayerId,
+  getNickname, setNickname, getCfUrl, setCfUrl,
+  type LobbyRoom, type RoomPlayer, type NetMessage,
+} from "./game/net";
 import { Engine, type Choice, type HudState, type RunResult } from "./game/engine";
 import { drawHero } from "./game/sprites";
 import { audio } from "./game/audio";
@@ -336,6 +341,25 @@ export function App() {
   const [heroId, setHeroId] = useState("zhaoyun");
   const [mapId, setMapId] = useState("yellow_turban");
   const [inGame, setInGame] = useState(false);
+  // 組隊闖關：AI 隊友 / 真人連線（Cloudflare 版）
+  const [mode, setMode] = useState<"solo" | "team">("solo");
+  const [teamKind, setTeamKind] = useState<"ai" | "online">("ai");
+  const [companionIds, setCompanionIds] = useState<string[]>(["guanyu", "zhangfei"]);
+  const [onlineAvailable, setOnlineAvailable] = useState<boolean | null>(null);
+  const [nickname, setNicknameState] = useState(getNickname());
+  const [cfUrl, setCfUrlState] = useState(getCfUrl());
+  const [rooms, setRooms] = useState<LobbyRoom[]>([]);
+  const [roomCode, setRoomCode] = useState("");
+  const [roomPlayers, setRoomPlayers] = useState<RoomPlayer[]>([]);
+  const [roomHostId, setRoomHostId] = useState("");
+  const [roomStatus, setRoomStatus] = useState("waiting");
+  const [netStatus, setNetStatus] = useState("");
+  const [netGame, setNetGame] = useState<{ code: string; hostId: string; players: RoomPlayer[]; mapId: string } | null>(null);
+  const roomClientRef = useRef<RoomClient | null>(null);
+  const lobbyClientRef = useRef<LobbyClient | null>(null);
+  const playerIdRef = useRef(getPlayerId());
+  const inGameRef = useRef(false);
+  inGameRef.current = inGame;
   const [notice, setNotice] = useState("");
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -375,6 +399,131 @@ export function App() {
     };
   }, [inGame]);
 
+  const hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0]!;
+  const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0]!;
+  const isUnlocked = useCallback((h: HeroDef) => h.unlockCost === 0 || profile.unlocked.includes(h.id), [profile.unlocked]);
+  const heroUnlocked = isUnlocked(hero);
+  const companions = companionIds
+    .map((id) => HEROES.find((h) => h.id === id))
+    .filter((h): h is HeroDef => !!h);
+  const teamBond = matchTeamBond([heroId, ...companionIds]).bond;
+  const teamReady = heroUnlocked && companions.length === 2 && companions.every((h) => isUnlocked(h));
+
+  // 隊友名單校正：不可與主控重複、最多 2 名
+  useEffect(() => {
+    setCompanionIds((prev) => {
+      const valid = [...new Set(prev)].filter((id) => id !== heroId).slice(0, 2);
+      if (valid.length === prev.length && valid.every((id, i) => id === prev[i])) return prev;
+      const pool = HEROES.filter((h) => h.id !== heroId && !valid.includes(h.id) && isUnlocked(h));
+      while (valid.length < 2 && pool.length) valid.push(pool.shift()!.id);
+      return valid;
+    });
+  }, [heroId, isUnlocked]);
+
+  // 真人連線：切到連線分頁時偵測 Cloudflare 環境並訂閱大廳清單
+  useEffect(() => {
+    if (mode !== "team" || teamKind !== "online") return;
+    let cancelled = false;
+    probeOnline().then((ok) => {
+      if (cancelled) return;
+      setOnlineAvailable(ok);
+      if (ok && !lobbyClientRef.current) {
+        const lobby = new LobbyClient((list) => setRooms(list));
+        lobbyClientRef.current = lobby;
+        lobby.start();
+      }
+    });
+    return () => { cancelled = true; };
+  }, [mode, teamKind]);
+  useEffect(() => () => {
+    lobbyClientRef.current?.close();
+    roomClientRef.current?.close();
+  }, []);
+
+  const startNetGame = useCallback((code: string, hostId: string, players: RoomPlayer[], gameMapId: string) => {
+    const me = players.find((pl) => pl.playerId === playerIdRef.current);
+    if (me) setHeroId(me.heroId);
+    setMapId(gameMapId);
+    setRoomStatus("playing");
+    setNetGame({ code, hostId, players, mapId: gameMapId });
+    setInGame(true);
+  }, []);
+
+  const handleRoomMessage = useCallback((code: string, msg: NetMessage) => {
+    if (msg.type === "welcome" || msg.type === "lobby") {
+      const players = (msg.players as RoomPlayer[]) ?? [];
+      setRoomPlayers(players);
+      setRoomHostId(String(msg.hostId ?? ""));
+      if (typeof msg.mapId === "string") setMapId(msg.mapId);
+      setRoomStatus(String(msg.status ?? "waiting"));
+      if (msg.type === "welcome" && msg.status === "playing" && !inGameRef.current) {
+        // 中途加入進行中的房間
+        startNetGame(code, String(msg.hostId ?? ""), players, String(msg.mapId ?? "yellow_turban"));
+      }
+      if (msg.type === "welcome" && msg.hostId === playerIdRef.current && msg.status === "waiting") {
+        roomClientRef.current?.sendMap(mapIdRef.current);
+      }
+    } else if (msg.type === "start") {
+      startNetGame(code, String(msg.hostId ?? ""), (msg.players as RoomPlayer[]) ?? [], String(msg.mapId ?? "yellow_turban"));
+    } else if (msg.type === "playerJoined" || msg.type === "playerReconnected") {
+      const player = msg.player as RoomPlayer;
+      setRoomPlayers((prev) => {
+        const rest = prev.filter((pl) => pl.playerId !== player.playerId);
+        return [...rest, player];
+      });
+    } else if (msg.type === "playerDisconnected") {
+      setRoomPlayers((prev) => prev.map((pl) => pl.playerId === msg.playerId ? { ...pl, connected: false, ready: false } : pl));
+    } else if (msg.type === "hostChanged") {
+      setRoomHostId(String(msg.hostId ?? ""));
+    } else if (msg.type === "error") {
+      setNotice(`⚠️ ${String(msg.message ?? "連線錯誤")}`);
+      setNetStatus(`⚠️ ${String(msg.message ?? "連線錯誤")}`);
+    }
+  }, [startNetGame]);
+  const mapIdRef = useRef(mapId);
+  mapIdRef.current = mapId;
+
+  const joinRoom = useCallback((code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(clean)) { setNotice("⚠️ 房號格式不正確"); return; }
+    if (!heroUnlocked) { setNotice("🔒 先解鎖你選擇的武將再加入房間"); return; }
+    roomClientRef.current?.close();
+    const name = nickname.trim() || "無名武將";
+    setNickname(name);
+    const client = new RoomClient(clean, { playerId: playerIdRef.current, nickname: name, heroId }, {
+      onMessage: (msg) => handleRoomMessage(clean, msg),
+      onStatus: (st) => setNetStatus(st === "open" ? "🟢 已連線" : st === "reconnecting" ? "🟡 重新連線中…" : st === "connecting" ? "🟡 連線中…" : ""),
+    });
+    roomClientRef.current = client;
+    setRoomCode(clean);
+    setRoomPlayers([]);
+    setRoomStatus("waiting");
+    audio.init(); audio.click();
+    client.connect();
+  }, [heroId, heroUnlocked, nickname, handleRoomMessage]);
+
+  const createAndJoinRoom = useCallback(async () => {
+    try {
+      setNotice("🏠 建立房間中…");
+      const code = await createRoom();
+      setNotice(`🏠 房間 ${code} 建立成功，已顯示在大廳清單，朋友點房間即可加入！`);
+      joinRoom(code);
+    } catch (err) {
+      setNotice(`⚠️ ${err instanceof Error ? err.message : "建立房間失敗"}`);
+    }
+  }, [joinRoom]);
+
+  const leaveRoom = useCallback(() => {
+    roomClientRef.current?.leave();
+    roomClientRef.current = null;
+    setRoomCode("");
+    setRoomPlayers([]);
+    setRoomHostId("");
+    setRoomStatus("waiting");
+    setNetGame(null);
+    setNetStatus("");
+  }, []);
+
   // 存檔寫入序列化，避免連續 persist（解鎖＋結算等）互相覆蓋或戰績順序錯亂
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const persist = useCallback(
@@ -392,9 +541,6 @@ export function App() {
     [],
   );
 
-  const hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0]!;
-  const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0]!;
-  const heroUnlocked = profile.unlocked.includes(heroId);
 
   const unlockHero = (h: HeroDef) => {
     audio.init(); audio.click();
@@ -451,8 +597,12 @@ export function App() {
       win_changban: r.victory && r.mapId === "changban",
       win_wuzhang: r.victory && r.mapId === "wuzhang",
       win_all_maps: r.victory && MAPS.every((m) => m.id === r.mapId || runsRef.current.some((x) => x.victory && x.mapId === m.id)),
-      unlock_all: next.unlocked.length >= HEROES.length,
+      unlock_all: HEROES.every((h) => h.unlockCost === 0 || next.unlocked.includes(h.id)),
       runs_10: next.totalRuns >= 10,
+      team_debut: !!r.team,
+      team_win: !!r.team && r.victory,
+      team_rescue: !!r.team && (r.rescues ?? 0) >= 2,
+      team_combo: !!r.team && (r.comboCount ?? 0) >= 3,
     };
     const newAchievements: string[] = [];
     let bonus = 0;
@@ -474,7 +624,19 @@ export function App() {
         hero={hero}
         map={map}
         profile={profile}
-        onExit={() => { setInGame(false); audio.startMenuBgm(); }}
+        companions={mode === "team" && teamKind === "ai" ? companions : []}
+        net={netGame && roomClientRef.current ? {
+          client: roomClientRef.current,
+          code: netGame.code,
+          hostId: netGame.hostId,
+          players: netGame.players,
+          selfId: playerIdRef.current,
+        } : null}
+        onExit={() => {
+          setInGame(false);
+          if (netGame) leaveRoom();
+          audio.startMenuBgm();
+        }}
         onRunEnd={handleRunEnd}
         onToggleMute={toggleMute}
         onToggleShake={toggleShake}
@@ -518,7 +680,7 @@ export function App() {
         <h1 className="anim-title mt-4 text-center text-5xl font-black leading-tight text-[var(--text)]">
           ⚔️ 三國倖存者
         </h1>
-        <p className="mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！</p>
+        <p className="mt-2 text-center text-lg font-bold text-[var(--dim)]">選一位武將，在怪潮中活下去，擊敗最終 Boss！也可組隊闖關 🤝</p>
 
         {notice && (
           <div role="status" className="anim-pop mt-3 rounded-2xl bg-[#FFF3D6] px-4 py-3 text-center font-bold text-[#7A5A14] ring-1 ring-[#E8D9A8]">
@@ -530,18 +692,48 @@ export function App() {
 
         {tab === "battle" && (
           <>
-            <h2 className="mb-2 mt-6 text-2xl font-black">🎭 選擇武將</h2>
+            <div className="mt-6 grid grid-cols-2 gap-2" role="tablist" aria-label="遊戲模式">
+              <button type="button" role="tab" aria-selected={mode === "solo"}
+                onClick={() => { audio.init(); audio.click(); setMode("solo"); }}
+                className={`btn-gloss rounded-3xl px-4 py-3 text-xl font-black ring-2 transition ${mode === "solo" ? "bg-gradient-to-b from-[#D8705C] to-[#A84A3C] text-white ring-[#E8B8A8]" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
+                ⚔️ 單人闖關
+              </button>
+              <button type="button" role="tab" aria-selected={mode === "team"}
+                onClick={() => { audio.init(); audio.click(); setMode("team"); }}
+                className={`btn-gloss rounded-3xl px-4 py-3 text-xl font-black ring-2 transition ${mode === "team" ? "bg-gradient-to-b from-[#74A887] to-[#4E7A5E] text-white ring-[#B8D8C0]" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
+                🤝 組隊闖關
+              </button>
+            </div>
+            {mode === "team" && (
+              <div className="mt-2 grid grid-cols-2 gap-2" role="tablist" aria-label="組隊方式">
+                <button type="button" role="tab" aria-selected={teamKind === "ai"}
+                  onClick={() => { audio.init(); audio.click(); setTeamKind("ai"); }}
+                  className={`rounded-2xl px-3 py-2.5 text-lg font-black ring-2 transition ${teamKind === "ai" ? "bg-[#E4EFE4] ring-[#74A887]" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
+                  🤖 AI 隊友
+                </button>
+                <button type="button" role="tab" aria-selected={teamKind === "online"}
+                  onClick={() => { audio.init(); audio.click(); setTeamKind("online"); }}
+                  className={`rounded-2xl px-3 py-2.5 text-lg font-black ring-2 transition ${teamKind === "online" ? "bg-[#E1EDF6] ring-[#5B8FB8]" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
+                  🌐 真人連線
+                </button>
+              </div>
+            )}
+            <h2 className="mb-2 mt-6 text-2xl font-black">
+              {mode === "team" && teamKind === "ai" ? "🎭 選擇主控武將（你操控）" : mode === "team" ? "🎭 選擇你的武將" : "🎭 選擇武將"}
+            </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {HEROES.map((h) => {
-                const unlocked = profile.unlocked.includes(h.id);
+                const unlocked = isUnlocked(h);
                 const selected = heroId === h.id;
+                const isCompanion = mode === "team" && teamKind === "ai" && companionIds.includes(h.id);
                 return (
-                  <button key={h.id} type="button" onClick={() => { audio.init(); audio.click(); setHeroId(h.id); }}
+                  <button key={h.id} type="button" onClick={() => { audio.init(); audio.click(); setHeroId(h.id); if (roomCode) roomClientRef.current?.setHero(h.id); }}
                     aria-label={`選擇武將 ${h.name}${unlocked ? "" : `，尚未解鎖，${h.unlockCost} 金幣`}`}
                     className={`panel-gloss relative overflow-hidden rounded-3xl p-3 text-center ring-2 transition duration-200 ${selected ? "ring-[var(--accent)] scale-[1.025] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
                     style={{ background: `linear-gradient(168deg, ${h.colors.robe}30, var(--surface) 52%, ${h.visual?.glow ?? h.colors.accent}26)`, boxShadow: selected ? `0 14px 30px ${h.colors.robe}55, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
                     <span className="absolute left-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full text-base font-black text-white shadow ring-2 ring-white/85" style={{ background: h.colors.accent }}>{h.faction}</span>
                     {selected && <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-sm font-black text-white shadow ring-2 ring-white/85" aria-hidden="true">戰</span>}
+                    {isCompanion && !selected && <span className="absolute right-2.5 top-2.5 rounded-full bg-[#4E7A5E] px-2 py-1 text-xs font-black text-white shadow ring-2 ring-white/85" aria-hidden="true">🤖 隊友</span>}
                     <div className="flex justify-center"><HeroPortrait hero={h} size={92} locked={!unlocked} /></div>
                     <div className="mt-1 text-xl font-black">{h.icon} {h.name}</div>
                     <div className="text-sm text-[var(--dim)]">{h.title}・{h.faction}</div>
@@ -597,10 +789,204 @@ export function App() {
               )}
             </div>
 
-            <h2 className="mb-2 mt-6 text-2xl font-black">🗺️ 選擇關卡</h2>
+
+            {mode === "team" && teamKind === "ai" && (
+              <section aria-label="AI 隊友組隊" className="panel-gloss mt-5 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[#B8D8C0]">
+                <h3 className="text-2xl font-black">🤖 選擇 2 名 AI 隊友</h3>
+                <p className="mt-1 text-[var(--dim)]">隊友會跟隨陣型、自動攻擊、撿寶石、避開 Boss 大招；倒下靠近救援。全隊共享經驗等級，升級由你選卡、隊友自動配裝。</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {TEAM_PRESETS.map((preset) => (
+                    <button key={preset.name} type="button"
+                      aria-label={`推薦組合 ${preset.name}：${preset.desc}`}
+                      onClick={() => {
+                        audio.init(); audio.click();
+                        setHeroId(preset.heroes[0]);
+                        setCompanionIds([preset.heroes[1], preset.heroes[2]]);
+                      }}
+                      className="rounded-full bg-[#E4EFE4] px-3.5 py-2 font-black ring-1 ring-[#74A887] transition hover:scale-[1.03]">
+                      {preset.icon} {preset.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {HEROES.map((h) => {
+                    const unlocked = isUnlocked(h);
+                    const isMain = heroId === h.id;
+                    const picked = companionIds.includes(h.id);
+                    return (
+                      <button key={h.id} type="button" disabled={isMain}
+                        aria-label={isMain ? `${h.name} 是主控武將` : picked ? `取消隊友 ${h.name}` : unlocked ? `選 ${h.name} 為隊友` : `${h.name} 尚未解鎖，${h.unlockCost} 金幣`}
+                        aria-pressed={picked}
+                        onClick={() => {
+                          audio.init(); audio.click();
+                          if (!unlocked) { setHeroId(h.id); setNotice(`🔒 ${h.name} 尚未解鎖，在上方武將卡用 ${h.unlockCost.toLocaleString()} 🪙 解鎖後就能組隊`); return; }
+                          setCompanionIds((prev) => picked
+                            ? prev.filter((id) => id !== h.id)
+                            : prev.length >= 2 ? [prev[1]!, h.id] : [...prev, h.id]);
+                        }}
+                        className={`relative rounded-2xl p-2 text-center ring-2 transition ${picked ? "bg-[#E4EFE4] ring-[#4E7A5E] scale-[1.02]" : "bg-[var(--space-surface-alt)] ring-[var(--border)]"} ${isMain ? "opacity-45" : ""}`}>
+                        <div className="flex justify-center"><HeroPortrait hero={h} size={56} locked={!unlocked} /></div>
+                        <div className="text-base font-black leading-tight">{h.name}</div>
+                        <div className="text-xs font-bold text-[var(--dim)]">
+                          {isMain ? "👑 主控" : picked ? "✅ 隊友" : unlocked ? weaponById(h.weapon).name : `🔒 ${h.unlockCost.toLocaleString()}🪙`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 rounded-2xl px-4 py-3 ring-1" style={{ background: `${teamBond.color}22`, ["--tw-ring-color" as string]: `${teamBond.color}88` }}>
+                  <div className="text-lg font-black">
+                    {teamBond.icon} 羈絆「{teamBond.name}」
+                    <span className="ml-2 text-sm font-bold text-[var(--dim)]">{hero.name}＋{companions.map((c) => c.name).join("＋") || "未選滿隊友"}</span>
+                  </div>
+                  <p className="mt-0.5">{teamBond.desc}</p>
+                  <p className="font-bold">✨ {teamBond.buffDesc}・合擊技「{teamBond.comboName}」（充能滿格按 🌟 或空白鍵）</p>
+                </div>
+                {companions.length < 2 && <p className="mt-2 font-bold text-[#B03A2E]">⚠️ 還需要選 {2 - companions.length} 名隊友才能出陣</p>}
+              </section>
+            )}
+
+            {mode === "team" && teamKind === "online" && (
+              <section aria-label="真人連線大廳" className="panel-gloss mt-5 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[#A8C8E0]">
+                <h3 className="text-2xl font-black">🌐 真人連線大廳</h3>
+                {onlineAvailable === null && <p className="mt-2 font-bold text-[var(--dim)]">📡 偵測連線環境中…</p>}
+                {onlineAvailable === false && (
+                  <div className="mt-2">
+                    <p>真人連線在 <b>Cloudflare 版</b> 提供（Workers + Durable Objects 房間伺服器）。目前這個 Muse 空間版請用 🤖 AI 隊友組隊；想和朋友真人連線，請開啟你部署的 Cloudflare 網址，在那邊按「組隊 → 真人連線」進大廳。</p>
+                    <label className="mt-3 block font-bold" htmlFor="cf-url">你的 Cloudflare 網址</label>
+                    <div className="mt-1 flex gap-2">
+                      <input id="cf-url" type="url" inputMode="url" placeholder="https://three-kingdoms-survivor.你的帳號.workers.dev"
+                        value={cfUrl}
+                        onChange={(e) => { setCfUrlState(e.target.value); setCfUrl(e.target.value); }}
+                        className="min-w-0 flex-1 rounded-2xl bg-[var(--space-surface-alt)] px-3 py-2.5 ring-1 ring-[var(--border)]" />
+                      <a href={cfUrl.trim() ? (cfUrl.trim().startsWith("http") ? cfUrl.trim() : `https://${cfUrl.trim()}`) : undefined}
+                        target="_blank" rel="noreferrer"
+                        aria-label="前往 Cloudflare 版真人連線"
+                        className={`btn-gloss shrink-0 rounded-2xl bg-gradient-to-b from-[#5B8FB8] to-[#3E6B8C] px-4 py-2.5 text-lg font-black text-white shadow ${cfUrl.trim() ? "" : "pointer-events-none opacity-40"}`}>
+                        前往連線版 ↗
+                      </a>
+                    </div>
+                    <button type="button" onClick={() => { setOnlineAvailable(null); probeOnline().then(setOnlineAvailable); }}
+                      className="mt-2 rounded-full bg-[var(--space-surface-alt)] px-4 py-2 font-black ring-1 ring-[var(--border)]">
+                      🔄 重新偵測
+                    </button>
+                  </div>
+                )}
+                {onlineAvailable === true && !roomCode && (
+                  <div className="mt-2">
+                    <label className="block font-bold" htmlFor="nickname">你的暱稱（顯示給隊友）</label>
+                    <input id="nickname" type="text" maxLength={16} placeholder="例如：阿瑜"
+                      value={nickname}
+                      onChange={(e) => { setNicknameState(e.target.value); setNickname(e.target.value); }}
+                      className="mt-1 w-full rounded-2xl bg-[var(--space-surface-alt)] px-3 py-2.5 text-lg ring-1 ring-[var(--border)]" />
+                    <button type="button" onClick={createAndJoinRoom}
+                      className="btn-gloss mt-3 w-full rounded-2xl bg-gradient-to-b from-[#74A887] to-[#4E7A5E] px-4 py-3.5 text-2xl font-black text-white shadow-lg">
+                      🏠 建立房間（一鍵開房）
+                    </button>
+                    <p className="mt-1 text-center text-sm font-bold text-[var(--dim)]">建立後房間會自動出現在下方清單，朋友點房間就能加入，不用輸入房號</p>
+                    <h4 className="mb-2 mt-4 text-xl font-black">🏯 現有房間（即時更新）</h4>
+                    {rooms.length === 0 && (
+                      <p className="rounded-2xl bg-[var(--space-surface-alt)] px-4 py-4 text-center font-bold text-[var(--dim)] ring-1 ring-[var(--border)]">
+                        目前沒有房間，按上方「建立房間」開第一間吧！
+                      </p>
+                    )}
+                    <div className="space-y-2">
+                      {rooms.map((room) => {
+                        const roomMap = MAPS.find((m) => m.id === room.mapId);
+                        const full = room.players >= room.maxPlayers;
+                        const playing = room.status === "playing";
+                        return (
+                          <div key={room.code} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl bg-[var(--space-surface-alt)] px-4 py-3 ring-1 ring-[var(--border)]">
+                            <span className="rounded-lg bg-[#33413B] px-2.5 py-1 font-mono text-lg font-black tracking-widest text-[#FBF3E0]">{room.code}</span>
+                            <span className="font-black">👑 {room.hostName}</span>
+                            <span>{roomMap?.icon} {roomMap?.name ?? room.mapId}</span>
+                            <span className="font-bold">👥 {room.players}/{room.maxPlayers}</span>
+                            <span className={`rounded-full px-2.5 py-0.5 text-sm font-black ${playing ? "bg-[#FBEED3] text-[#7A5A14]" : "bg-[#E4EFE4] text-[#2E5A3E]"}`}>
+                              {playing ? "⚔️ 進行中" : "⏳ 等待中"}
+                            </span>
+                            <button type="button" disabled={full}
+                              aria-label={`加入房間 ${room.code}，房主 ${room.hostName}`}
+                              onClick={() => joinRoom(room.code)}
+                              className="btn-gloss ml-auto rounded-xl bg-gradient-to-b from-[#5B8FB8] to-[#3E6B8C] px-4 py-2 text-lg font-black text-white shadow disabled:opacity-40">
+                              {full ? "已滿房" : playing ? "中途加入" : "加入房間"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {onlineAvailable === true && roomCode && (
+                  <div className="mt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-lg font-black">房間</span>
+                      <span className="rounded-lg bg-[#33413B] px-3 py-1 font-mono text-2xl font-black tracking-[0.2em] text-[#FBF3E0]">{roomCode}</span>
+                      <span className="ml-auto font-bold text-[var(--dim)]">{netStatus}</span>
+                    </div>
+                    <p className="mt-1 font-bold text-[var(--dim)]">
+                      {roomStatus === "playing" ? "⚔️ 戰鬥進行中…" : roomHostId === playerIdRef.current
+                        ? "你是房主：選好下方關卡，等隊友準備後按開始（至少 2 人）"
+                        : "等待房主開始：選好你的武將並按準備"}
+                    </p>
+                    <div className="mt-3 space-y-2">
+                      {roomPlayers.map((pl) => {
+                        const plHero = HEROES.find((h) => h.id === pl.heroId);
+                        const isMe = pl.playerId === playerIdRef.current;
+                        const isHost = pl.playerId === roomHostId;
+                        return (
+                          <div key={pl.playerId} className={`flex items-center gap-3 rounded-2xl px-3 py-2 ring-1 ${isMe ? "bg-[#E1EDF6] ring-[#5B8FB8]" : "bg-[var(--space-surface-alt)] ring-[var(--border)]"} ${pl.connected ? "" : "opacity-50"}`}>
+                            {plHero && <HeroPortrait hero={plHero} size={48} />}
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-lg font-black">
+                                {isHost ? "👑 " : ""}{pl.nickname}{isMe ? "（你）" : ""}
+                              </div>
+                              <div className="text-sm font-bold text-[var(--dim)]">{plHero?.icon} {plHero?.name}・{plHero ? weaponById(plHero.weapon).name : ""}</div>
+                            </div>
+                            <span className={`rounded-full px-3 py-1 font-black ${!pl.connected ? "bg-[#F2E8E4] text-[#8C4A3E]" : isHost ? "bg-[#FBEED3] text-[#7A5A14]" : pl.ready ? "bg-[#E4EFE4] text-[#2E5A3E]" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
+                              {!pl.connected ? "🔌 斷線" : isHost ? "房主" : pl.ready ? "✅ 已準備" : "⏳ 未準備"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {roomPlayers.length < 3 && roomStatus === "waiting" && (
+                        <p className="rounded-2xl border-2 border-dashed border-[var(--border)] px-4 py-3 text-center font-bold text-[var(--dim)]">
+                          等待隊友加入…（{roomPlayers.length}/3）朋友在大廳點你的房間即可加入
+                        </p>
+                      )}
+                    </div>
+                    {roomStatus === "waiting" && (
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        {roomHostId === playerIdRef.current ? (
+                          <button type="button" onClick={() => roomClientRef.current?.sendStart()}
+                            className="btn-gloss rounded-2xl bg-gradient-to-b from-[#D8705C] to-[#A84A3C] px-4 py-3.5 text-2xl font-black text-white shadow-lg">
+                            ⚔️ 開始闖關
+                          </button>
+                        ) : (
+                          <button type="button"
+                            aria-pressed={roomPlayers.find((pl) => pl.playerId === playerIdRef.current)?.ready ?? false}
+                            onClick={() => {
+                              const me = roomPlayers.find((pl) => pl.playerId === playerIdRef.current);
+                              roomClientRef.current?.sendReady(!(me?.ready ?? false));
+                            }}
+                            className="btn-gloss rounded-2xl bg-gradient-to-b from-[#74A887] to-[#4E7A5E] px-4 py-3.5 text-2xl font-black text-white shadow-lg">
+                            {roomPlayers.find((pl) => pl.playerId === playerIdRef.current)?.ready ? "✅ 已準備（取消）" : "🙋 我準備好了"}
+                          </button>
+                        )}
+                        <button type="button" onClick={leaveRoom}
+                          className="rounded-2xl bg-[var(--space-surface-alt)] px-4 py-3.5 text-xl font-black ring-1 ring-[var(--border)]">
+                          🚪 離開房間
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            <h2 className="mb-2 mt-6 text-2xl font-black">🗺️ 選擇關卡{mode === "team" && teamKind === "online" && roomCode && roomHostId !== playerIdRef.current ? "（房主決定）" : ""}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {MAPS.map((m) => (
-                <button key={m.id} type="button" onClick={() => { audio.init(); audio.click(); setMapId(m.id); }}
+                <button key={m.id} type="button" onClick={() => { audio.init(); audio.click(); setMapId(m.id); if (roomCode && roomHostId === playerIdRef.current) roomClientRef.current?.sendMap(m.id); }}
                   aria-label={`選擇關卡 ${m.name}`}
                   className={`panel-gloss overflow-hidden rounded-3xl p-3 text-left ring-2 transition duration-200 ${mapId === m.id ? "ring-[var(--accent)] scale-[1.012] -translate-y-0.5" : "ring-[var(--border)] hover:-translate-y-0.5"}`}
                   style={{ background: `linear-gradient(155deg, ${m.ground}4D, var(--surface) 62%)`, boxShadow: mapId === m.id ? `0 14px 30px ${m.ground}66, 0 4px 12px rgba(90,76,52,0.16)` : undefined }}>
@@ -617,11 +1003,16 @@ export function App() {
               ))}
             </div>
 
-            <button type="button" disabled={!heroUnlocked}
-              onClick={() => { audio.init(); audio.click(); setInGame(true); }}
-              className="btn-gloss start-glow mt-6 w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
-              {heroUnlocked ? `⚔️ ${hero.name} 出陣！` : "🔒 先解鎖這位武將"}
-            </button>
+            {!(mode === "team" && teamKind === "online") && (
+              <button type="button" disabled={mode === "team" ? !teamReady : !heroUnlocked}
+                onClick={() => { audio.init(); audio.click(); setInGame(true); }}
+                className="btn-gloss start-glow mt-6 w-full rounded-3xl bg-gradient-to-b from-[#D8705C] via-[var(--accent)] to-[#A84A3C] px-6 py-4 text-3xl font-black text-[var(--on-accent)] ring-2 ring-[#E8B8A8]/70 transition enabled:hover:scale-[1.02] disabled:opacity-40 disabled:shadow-none">
+                {!heroUnlocked ? "🔒 先解鎖這位武將"
+                  : mode === "team"
+                    ? companions.length < 2 ? "🤝 先選滿 2 名 AI 隊友" : `🤝 ${hero.name} 率 ${companions.map((c) => c.name).join("、")} 出陣！`
+                    : `⚔️ ${hero.name} 出陣！`}
+              </button>
+            )}
             <div className="panel-gloss mt-4 rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
               <h3 className="text-lg font-black">🎮 玩法小抄</h3>
               <ul className="mt-1 list-inside space-y-1">
@@ -632,6 +1023,7 @@ export function App() {
                 <li>🌊 怪潮更密集、敵人更早登場，經驗與金幣掉落同步提高，8 分鐘打完一局</li>
                 <li>🌲 地圖物件是實體：樹幹、巨石、山丘、城堡城牆、營帳不可穿越，要繞路；敵人也會繞行，躲在城牆/巨石後可擋箭，Boss 衝鋒撞牆會暈眩</li>
                 <li>🪙 金幣帶回局外，解鎖武將與永久強化</li>
+                <li>🤝 組隊闖關：AI 隊友或真人連線（Cloudflare 版大廳點房加入），共享等級、羈絆合擊、倒下可救援，敵人同步變強，經驗與金幣依三人火力平衡</li>
               </ul>
             </div>
           </>
@@ -852,6 +1244,8 @@ fire_ox(e, w) {
           <li><code>game/sprites.ts</code> — 水墨工筆角色 Canvas 繪製（visual 註冊 + 敵人精靈快取）</li>
           <li><code>game/audio.ts</code> — CC0 音樂音效（主選單／戰鬥／Boss BGM + 取樣音效，合成音備援）</li>
           <li><code>client/src/assets/audio/</code> — 打包於本地的 MP3 素材；<code>CREDITS.md</code> — 曲名、作者、來源與 CC0 授權記錄</li>
+          <li><code>game/net.ts</code> — 真人連線客戶端（大廳訂閱、房間 WebSocket、自動重連）</li>
+          <li><code>worker/src/index.ts</code> — Cloudflare Worker：Lobby／Room Durable Objects 房間伺服器</li>
           <li><code>App.tsx</code> — 選單／HUD／結算 UI</li>
           <li><code>api.ts</code> — 存檔：有後端走 <code>./actions</code>，靜態部署自動改 localStorage</li>
         </ul>
@@ -868,15 +1262,29 @@ fire_ox(e, w) {
       </section>
 
       <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
+        <h3 className="text-xl font-black">🤝 組隊闖關（AI 隊友／真人連線）</h3>
+        <ul className="list-inside space-y-1">
+          <li>🤖 <b>AI 隊友</b>：選主控＋2 名隊友（推薦組合：桃園三結義、五虎將先鋒、赤壁聯軍、臥龍出山）。隊友跟隨陣型、自動攻擊、撿寶石、避 Boss 大招，倒下靠近救援；主控倒下隊友可救援一次。</li>
+          <li>✨ <b>羈絆</b>：桃園結義／五虎上將／江東雙璧／如魚得水等組合有全隊增益與合擊技（充能滿格按 🌟 按鈕或空白鍵）。全隊共享經驗等級，升級你選卡、AI 隊友自動配裝。</li>
+          <li>🌐 <b>真人連線（Cloudflare 版）</b>：按「組隊 → 真人連線」進大廳，直接看見房間清單（房號、房主、關卡、人數、狀態），點房間加入或一鍵建立房間；2–3 人，房主選關卡開始，進行中可中途加入。</li>
+          <li>👑 房主權威同步：房主模擬敵人／Boss／掉落並以約 10Hz 廣播快照，其他玩家送移動輸入、各自選自己的升級武器（不暫停全隊，12 秒倒數自動選）。斷線由 AI 接管、可重連回房；房主斷線 20 秒後自動遷移房主。</li>
+          <li>⚖️ 組隊平衡：敵人血量／數量依 3 人隊伍上調，經驗與金幣係數下修平衡三人擊殺量，8 分鐘關卡與 Boss 機制不變。</li>
+        </ul>
+      </section>
+
+      <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]">
         <h3 className="text-xl font-black">☁️ Cloudflare 部署</h3>
-        <p className="mb-2 text-[var(--dim)]">同一份程式碼可部署到 Cloudflare Workers 靜態資產（靜態版存檔走瀏覽器 localStorage）。完整步驟見專案根目錄 <code>README.md</code>，重點如下：</p>
+        <p className="mb-2 text-[var(--dim)]">同一份程式碼可部署到 Cloudflare Workers：靜態資產（遊戲本體，存檔走瀏覽器 localStorage）＋ Durable Objects 房間伺服器（真人連線）。完整步驟見專案根目錄 <code>README.md</code>，重點如下：</p>
         <pre className={code}>{`# Cloudflare 連接 GitHub repo 後設定：
 #   Build command:      bun run build:cf
 #   Deployment command: npx wrangler deploy
 #   Root directory:     /
 # 或本機直接部署：
 bun install
-bun run deploy:cf       # build:cf + wrangler deploy`}</pre>
+bun run deploy:cf       # build:cf + wrangler deploy
+# 本機測試連線（雙視窗開同一網址進大廳）：
+bun run dev:cf          # build:cf + wrangler dev`}</pre>
+        <p className="mt-2 text-[var(--dim)]">免費額度注意：Durable Objects 與 Workers 免費方案有每日請求／運算額度，房間快照約 10Hz 轉發、朋友小規模遊玩通常足夠，但額度政策可能調整，本專案不保證額度數字；若達上限，連線功能會暫時不可用，單人與 AI 組隊不受影響。</p>
       </section>
     </div>
   );
@@ -885,10 +1293,12 @@ bun run deploy:cf       # build:cf + wrangler deploy`}</pre>
 // ============================================================
 // 遊戲畫面：Canvas + HUD + 虛擬搖桿 + 升級三選一 + 結算
 // ============================================================
-function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onToggleShake }: {
+function GameScreen({ hero, map, profile, companions, net, onExit, onRunEnd, onToggleMute, onToggleShake }: {
   hero: HeroDef;
   map: (typeof MAPS)[number];
   profile: Profile;
+  companions: HeroDef[];
+  net: { client: RoomClient; code: string; hostId: string; players: RoomPlayer[]; selfId: string } | null;
   onExit: () => void;
   onRunEnd: (r: RunResult) => { newAchievements: string[]; bonus: number };
   onToggleMute: () => void;
@@ -908,30 +1318,115 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
   const joyState = useRef<{ baseX: number; baseY: number } | null>(null);
   const resultSaved = useRef(false);
   const bannerTimer = useRef<number>(0);
+  const [netRole, setNetRole] = useState<"host" | "guest">(net && net.hostId === net.selfId ? "host" : "guest");
+  const netRoleRef = useRef(netRole);
+  netRoleRef.current = netRole;
+  const [connStatus, setConnStatus] = useState("");
+  const choicesQueueRef = useRef<Choice[][]>([]);
+  const [choiceCountdown, setChoiceCountdown] = useState(0);
+  const [leaveArm, setLeaveArm] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const isHost = !!net && net.hostId === net.selfId;
     const engine = new Engine(canvas, hero.id, map, profile, {
       onHud: setHud,
-      onLevelUp: (c) => { setChoices(c); setRerolls(engine.getRerolls()); },
+      onLevelUp: (c) => {
+        setChoices((prev) => {
+          if (prev) { choicesQueueRef.current.push(c); return prev; }
+          return c;
+        });
+        setRerolls(engine.getRerolls());
+      },
       onBanner: (text, sub) => {
         window.clearTimeout(bannerTimer.current);
         setBanner({ text, sub, key: Date.now() });
         bannerTimer.current = window.setTimeout(() => setBanner(null), 2650);
+        if (net && netRoleRef.current === "host") net.client.sendBanner(text, sub);
       },
-      onError: () => setPaused(true),
-      onAutoPause: () => setPaused(true),
+      onError: () => { if (!net) setPaused(true); },
+      onAutoPause: () => { if (!net) setPaused(true); },
       onGameOver: (r) => {
+        if (net && netRoleRef.current === "host") net.client.sendGameOver(r);
         if (resultSaved.current) return;
         resultSaved.current = true;
         const { newAchievements, bonus } = onRunEnd(r);
         setResult({ ...r, newAchievements, bonus });
       },
-    });
+    }, net
+      ? isHost
+        ? { selfPlayerId: net.selfId, remote: net.players.filter((pl) => pl.playerId !== net.selfId).map((pl) => ({ playerId: pl.playerId, nickname: pl.nickname, heroId: pl.heroId })) }
+        : { guestSelfId: net.selfId, guestPlayers: net.players.map((pl) => ({ playerId: pl.playerId, nickname: pl.nickname, heroId: pl.heroId })) }
+      : { teamIds: companions.map((c) => c.id) });
     engineRef.current = engine;
+    if (net) {
+      engine.netHooks = {
+        onSharedLevelUp: (level) => { if (netRoleRef.current === "host") net.client.sendLevelUp(level); },
+        onGuestChoice: (choice) => net.client.sendChoice(choice),
+        onGuestCombo: () => net.client.sendCombo(),
+      };
+      net.client.setHandlers({
+        onStatus: (st) => setConnStatus(st === "open" ? "🟢" : st === "reconnecting" ? "🟡 重連中" : st === "connecting" ? "🟡" : ""),
+        onMessage: (msg) => {
+          if (msg.type === "snapshot" && netRoleRef.current === "guest") {
+            engine.applySnapshot(msg.snap as Parameters<Engine["applySnapshot"]>[0]);
+          } else if (msg.type === "input" && netRoleRef.current === "host") {
+            engine.setRemoteInput(String(msg.from), Number(msg.x) || 0, Number(msg.y) || 0);
+          } else if (msg.type === "choice" && netRoleRef.current === "host") {
+            engine.applyRemoteChoice(String(msg.from), msg.choice as Choice);
+          } else if (msg.type === "combo" && netRoleRef.current === "host") {
+            engine.triggerCombo();
+          } else if (msg.type === "event") {
+            if (msg.kind === "banner" && netRoleRef.current === "guest") {
+              window.clearTimeout(bannerTimer.current);
+              setBanner({ text: String(msg.text ?? ""), sub: msg.sub ? String(msg.sub) : undefined, key: Date.now() });
+              bannerTimer.current = window.setTimeout(() => setBanner(null), 2650);
+            } else if (msg.kind === "gameover" && netRoleRef.current === "guest" && msg.result) {
+              engine.guestGameOver(msg.result as RunResult);
+            }
+          } else if (msg.type === "playerJoined" || msg.type === "playerReconnected") {
+            const player = msg.player as RoomPlayer;
+            if (player && player.playerId !== net.selfId) {
+              if (netRoleRef.current === "host") engine.addRemotePlayer({ playerId: player.playerId, nickname: player.nickname, heroId: player.heroId });
+              else engine.addGuestPlayer({ playerId: player.playerId, nickname: player.nickname, heroId: player.heroId });
+            }
+          } else if (msg.type === "playerDisconnected") {
+            engine.setRemoteConnected(String(msg.playerId), false);
+          } else if (msg.type === "hostDisconnected") {
+            window.clearTimeout(bannerTimer.current);
+            setBanner({ text: "🟡 房主斷線", sub: "AI 接管中，20 秒未重連將遷移房主", key: Date.now() });
+            bannerTimer.current = window.setTimeout(() => setBanner(null), 3000);
+          } else if (msg.type === "hostChanged") {
+            if (msg.hostId === net.selfId && netRoleRef.current === "guest") {
+              engine.promoteToHost();
+              setNetRole("host");
+            }
+          } else if (msg.type === "error") {
+            window.clearTimeout(bannerTimer.current);
+            setBanner({ text: `⚠️ ${String(msg.message ?? "連線錯誤")}`, key: Date.now() });
+            bannerTimer.current = window.setTimeout(() => setBanner(null), 3000);
+          }
+        },
+      });
+    }
     engine.start();
-    return () => { engine.destroy(); engineRef.current = null; };
+    // 連線傳輸：房主 10Hz 快照 / 客人 14Hz 移動輸入
+    let transportTimer: number | null = null;
+    if (net) {
+      transportTimer = window.setInterval(() => {
+        if (netRoleRef.current === "host") net.client.sendSnapshot(engine.makeSnapshot());
+        else {
+          const dir = engine.getInputDir();
+          net.client.sendInput(dir.x, dir.y);
+        }
+      }, 85);
+    }
+    return () => {
+      if (transportTimer !== null) window.clearInterval(transportTimer);
+      engine.destroy();
+      engineRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -939,7 +1434,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
 
   const togglePause = useCallback(() => {
     const engine = engineRef.current;
-    if (!engine || choices || result) return;
+    if (!engine || choices || result || net) return;
     setPaused((p) => { engine.setPaused(!p); return !p; });
   }, [choices, result]);
 
@@ -956,11 +1451,33 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [togglePause, choices]);
 
-  const pickChoice = (c: Choice) => {
+  const pickChoice = useCallback((c: Choice) => {
     audio.init(); audio.click();
-    setChoices(null);
     engineRef.current?.applyChoice(c);
-  };
+    const next = choicesQueueRef.current.shift() ?? null;
+    setChoices(next);
+  }, []);
+  // 連線升級選卡倒數：12 秒未選自動選第一張，不卡住全隊
+  useEffect(() => {
+    if (!net || !choices) { setChoiceCountdown(0); return; }
+    setChoiceCountdown(12);
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      const left = 12 - (Date.now() - startedAt) / 1000;
+      setChoiceCountdown(Math.max(0, left));
+      if (left <= 0) {
+        window.clearInterval(timer);
+        setChoices((prev) => {
+          if (prev && prev[0]) {
+            engineRef.current?.applyChoice(prev[0]);
+            return choicesQueueRef.current.shift() ?? null;
+          }
+          return prev;
+        });
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [net, choices]);
   const doReroll = () => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -1060,10 +1577,35 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
             <span className="pointer-events-auto ml-auto flex gap-1.5">
               <button type="button" onClick={onToggleMute} aria-label={profile.muted ? "開啟音效" : "靜音"}
                 className="rounded-full bg-[#2B2620]/70 px-3 py-1.5 text-lg text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/40">{profile.muted ? "🔇" : "🔊"}</button>
-              <button type="button" onClick={togglePause} aria-label="暫停遊戲"
-                className="rounded-full bg-[#2B2620]/70 px-3 py-1.5 text-lg font-black text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/40">⏸️</button>
+              {net ? (
+                <button type="button" aria-label={leaveArm ? "確認離開連線戰鬥" : "離開連線戰鬥"}
+                  onClick={() => { if (leaveArm) onExit(); else { setLeaveArm(true); window.setTimeout(() => setLeaveArm(false), 2600); } }}
+                  className={`rounded-full px-3 py-1.5 text-lg font-black shadow ring-1 ${leaveArm ? "bg-[#B03A2E] text-white ring-[#E85D4E]" : "bg-[#2B2620]/70 text-[#FBF3E0] ring-[#FBF5E4]/40"}`}>
+                  {leaveArm ? "確定離開？" : "🚪"}
+                </button>
+              ) : (
+                <button type="button" onClick={togglePause} aria-label="暫停遊戲"
+                  className="rounded-full bg-[#2B2620]/70 px-3 py-1.5 text-lg font-black text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/40">⏸️</button>
+              )}
             </span>
           </div>
+          {hud?.team && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="隊伍狀態">
+              {hud.team.map((m) => (
+                <span key={`${m.heroId}-${m.name}`} className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-black shadow ring-1 ${m.down ? "bg-[#8C2E22]/90 text-[#FFE3DE] ring-[#E85D4E]" : "bg-[#2B2620]/70 text-[#FBF3E0] ring-[#FBF5E4]/35"}`}>
+                  <span>{m.down ? "🆘" : m.icon} {m.name}{m.isPlayer ? "（你）" : ""}</span>
+                  <span className="relative h-2.5 w-14 overflow-hidden rounded-full bg-black/45">
+                    <span className={`absolute inset-y-0 left-0 rounded-full ${m.down ? "bg-[#F2C84B]" : m.hp / Math.max(1, m.maxHp) < 0.3 ? "bg-[#E85D4E]" : "bg-[#7FBF8A]"}`}
+                      style={{ width: `${Math.min(100, (m.down ? m.revivePct : m.hp / Math.max(1, m.maxHp)) * 100)}%` }} />
+                  </span>
+                  <span className="text-xs">{m.down ? `救援 ${Math.round(m.revivePct * 100)}%` : `${m.hp}`}</span>
+                  <span className="text-xs opacity-80">{m.weapons}</span>
+                </span>
+              ))}
+              {net && <span className="rounded-full bg-[#2B2620]/70 px-2.5 py-1 font-black text-[#FBF3E0] shadow ring-1 ring-[#FBF5E4]/35">🌐 {net.code} {connStatus}</span>}
+              {hud.playerDown && <span className="anim-pop rounded-full bg-[#B03A2E] px-3 py-1 font-black text-white shadow">🆘 你倒下了，等隊友救援！</span>}
+            </div>
+          )}
           {hud?.boss && (
             <div className="anim-pop mt-2">
               <div className="mx-auto w-fit rounded-full bg-gradient-to-b from-[#4A2620]/92 to-[#241F19]/88 px-4 py-0.5 text-center text-lg font-black text-[#FBF3E0] shadow-lg ring-1 ring-[#C9A227]/80" style={{ textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
@@ -1077,6 +1619,26 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
           )}
         </div>
       </div>
+
+      {/* 羈絆合擊按鈕 */}
+      {hud?.combo && !result && (
+        <button type="button"
+          aria-label={`施放合擊技 ${hud.combo.name}，充能 ${Math.round(hud.combo.charge * 100)}%`}
+          disabled={hud.combo.charge < 1}
+          onClick={() => {
+            audio.init();
+            if (net && netRole === "guest") net.client.sendCombo();
+            else engineRef.current?.triggerCombo();
+          }}
+          className={`absolute bottom-safe-offset-24 right-4 z-30 flex h-24 w-24 flex-col items-center justify-center rounded-full text-center shadow-2xl ring-4 transition ${hud.combo.charge >= 1 ? "anim-pop bg-gradient-to-b from-[#F8E08C] to-[#E8A23E] text-[#5C430A] ring-[#FFF3D6] hover:scale-105" : "bg-[#2B2620]/70 text-[#FBF3E0] ring-[#FBF5E4]/40"}`}
+          style={hud.combo.charge < 1 ? { background: `conic-gradient(rgba(242,200,75,0.85) ${hud.combo.charge * 360}deg, rgba(43,38,32,0.72) 0deg)` } : undefined}>
+          <span className="text-3xl leading-none">{hud.combo.icon}</span>
+          <span className="mt-0.5 px-1 text-[13px] font-black leading-tight">
+            {hud.combo.charge >= 1 ? "合擊！" : `合擊 ${Math.round(hud.combo.charge * 100)}%`}
+          </span>
+          <span className="px-1 text-[11px] font-bold leading-tight opacity-85">{hud.combo.bondName}</span>
+        </button>
+      )}
 
       {/* 橫幅 */}
       {banner && (
@@ -1095,7 +1657,9 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
             <h2 className="anim-pop font-black mb-1 text-center text-5xl text-[#FBF3E0]" style={{ textShadow: "0 3px 10px rgba(0,0,0,0.6)" }}>
               ⭐ 升級！Lv.{hud?.level}
             </h2>
-            <p className="mb-4 text-center font-bold text-white/85">選擇一項強化（鍵盤 1／2／3 也可以）</p>
+            <p className="mb-4 text-center font-bold text-white/85">
+              {net ? `共享等級升級！選你的武器（戰鬥持續中，${Math.ceil(choiceCountdown)} 秒後自動選第一張）` : hud?.team ? "全隊共享等級升級！你選卡，AI 隊友自動配裝（鍵盤 1／2／3 也可以）" : "選擇一項強化（鍵盤 1／2／3 也可以）"}
+            </p>
             <div className="grid gap-3 sm:grid-cols-3">
               {choices.map((c, i) => (
                 <button key={`${c.kind}-${c.id}-${i}`} type="button" onClick={() => pickChoice(c)}
@@ -1166,7 +1730,7 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
             <div className="anim-floaty text-6xl">{result.victory ? "🏆" : "💀"}</div>
             <h2 className="font-black mt-1 text-5xl">{result.victory ? "大獲全勝！" : "力戰而亡"}</h2>
             <p className="mt-1 text-[var(--dim)]">
-              {hero.icon} {hero.name} 於 {map.icon} {map.name}
+              {result.team ? `🤝 組隊闖關於 ${map.icon} ${map.name}` : `${hero.icon} ${hero.name} 於 ${map.icon} ${map.name}`}
               {result.victory ? ` 擊敗 ${map.bossName}，名垂青史！` : " 的傳說暫告一段落…"}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2 text-left">
@@ -1182,6 +1746,24 @@ function GameScreen({ hero, map, profile, onExit, onRunEnd, onToggleMute, onTogg
                 </div>
               ))}
             </div>
+            {result.team && result.members && (
+              <div className="mt-3 rounded-2xl bg-[#F6F1E7] px-4 py-3 text-left ring-1 ring-[var(--border)]">
+                <div className="text-center font-black">
+                  🤝 全隊戰績{result.bondName ? `・羈絆「${result.bondName}」` : ""}・合擊 {result.comboCount ?? 0} 次・救援 {result.rescues ?? 0} 次
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {result.members.map((m) => (
+                    <div key={`${m.heroId}-${m.name}`} className="flex flex-wrap items-center gap-x-2.5 rounded-xl bg-white/70 px-3 py-1.5 font-bold">
+                      <span>{m.icon} {m.name}{m.isPlayer ? "（你）" : ""}</span>
+                      <span className="ml-auto">⚔️ {m.kills.toLocaleString()} 殺</span>
+                      <span>💥 {m.damage.toLocaleString()}</span>
+                      <span>🆘 救援 {m.rescues}</span>
+                      <span>💤 倒下 {m.downCount}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {result.newAchievements.length > 0 && (
               <div className="mt-3 rounded-2xl bg-[#FFF6DC] px-4 py-3 ring-1 ring-[#E8D9A8]">
                 <div className="font-black">🎉 新成就解鎖！獎勵 🪙 +{result.bonus}</div>

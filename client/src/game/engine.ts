@@ -4,7 +4,7 @@
 // 內容來自 data.ts + content.ts 註冊表；武器行為在下方
 // WEAPON_BEHAVIORS 註冊表，新增武器只需加一筆定義 + 一個行為函式。
 // ============================================================
-import { HEROES, WEAPONS, PASSIVES, weaponById, passiveById, type HeroDef, type MapDef, type Profile } from "./data";
+import { HEROES, WEAPONS, PASSIVES, weaponById, passiveById, matchTeamBond, type HeroDef, type MapDef, type Profile, type TeamBond } from "./data";
 import { ENEMIES, TIMELINE, MAP_TIMELINES, MAP_ENEMY_WEIGHTS, bossById, enemyById, BOSS_AT_SEC, MIDBOSS_AT_SEC, BOSS_WARN_AT_SEC, FINAL_WARN_AT_SEC, RUN_LIMIT_SEC, SEGMENT_SEC, type EnemyDef, type BossDef, type TimelineSegment } from "./content";
 import { drawHero, drawEnemy, drawBoss, setSpriteQuality } from "./sprites";
 import { audio } from "./audio";
@@ -18,17 +18,51 @@ export interface Choice {
   id: string; title: string; icon: string; desc: string;
   rarity: "普通" | "稀有" | "史詩" | "傳說"; tag: string;
 }
+export interface TeamMemberHud {
+  heroId: string; name: string; icon: string; hp: number; maxHp: number;
+  down: boolean; revivePct: number; isPlayer: boolean; weapons: string;
+}
 export interface HudState {
   hp: number; maxHp: number; level: number; exp: number; expNext: number;
   time: number; kills: number; coins: number;
   weapons: { icon: string; level: number; evolved: boolean; name: string }[];
   passives: { icon: string; level: number; name: string }[];
   boss: { name: string; hp: number; maxHp: number } | null;
+  /** 組隊闖關：全隊狀態（主控＋AI 隊友）；單人模式為 null */
+  team: TeamMemberHud[] | null;
+  /** 羈絆合擊：名稱與充能進度 0..1（滿格可施放）；單人模式為 null */
+  combo: { name: string; bondName: string; icon: string; charge: number } | null;
+  playerDown: boolean;
+}
+export interface MemberResult {
+  heroId: string; name: string; icon: string; isPlayer: boolean;
+  kills: number; damage: number; rescues: number; downCount: number;
 }
 export interface RunResult {
   victory: boolean; time: number; kills: number; level: number; coins: number;
   heroId: string; mapId: string;
+  /** 組隊闖關結算（單人模式缺省） */
+  team?: boolean; bondName?: string; comboCount?: number; rescues?: number;
+  members?: MemberResult[];
 }
+/** 真人連線快照（房主權威，約 10Hz 廣播；緊湊陣列格式） */
+export interface NetSnapshot {
+  v: 1; t: number; lv: number; exp: number; expNext: number;
+  kills: number; coins: number; combo: number;
+  boss: [string, number, number] | null;
+  pl: [string, number, number, number, number, number, number, number, string, string, number, number, number, number, number][];
+  en: [number, number, number, number, number, number, number, number, string, number, number][];
+  pk: [number, number, number, number][];
+  pr: [string, number, number, number, number, string][];
+  ep: [string, number, number, number][];
+  tg: [number, number, number, number, string][];
+  zn: [number, number, number, string][];
+  sl: [number, number, number, number, number, string, number][];
+  rg: [number, number, number, string, number][];
+  bo: [number, number, number, number][];
+  pi: [number, number, string, number, number, number][];
+}
+export interface RemotePlayerInfo { playerId: string; nickname: string; heroId: string }
 interface Callbacks {
   onHud: (h: HudState) => void;
   onLevelUp: (choices: Choice[]) => void;
@@ -41,6 +75,7 @@ interface Callbacks {
 }
 
 interface Enemy {
+  id: number;
   def: EnemyDef; x: number; y: number; vx: number; vy: number;
   hp: number; maxHp: number; speed: number; damage: number; radius: number;
   flash: number; phase: number; touchCd: number; shootCd: number; dashCd: number; dashT: number;
@@ -51,24 +86,45 @@ interface Enemy {
   stunT: number;
   /** 防卡死：錨點位移監測 + 側移逃逸（物件夾角/怪群擠壓時） */
   anchorX: number; anchorY: number; stuckT: number; escapeT: number; escapeSide: number;
+  /** 最後攻擊者（組隊戰績歸屬：持續傷害擊殺也算到正確武將） */
+  lastHitBy?: StatRef;
 }
+/** 戰績統計（主控與每名 AI 隊友各一份） */
+interface StatRef { kills: number; damage: number; rescues: number; downCount: number }
 interface Projectile {
   x: number; y: number; vx: number; vy: number; dmg: number; radius: number;
   pierce: number; life: number; kind: string; color: string; knock: number;
   homing: number; slow: number; burn: number; charm: boolean; hitSet: Set<Enemy>;
   critBonus: number; critMul: number;
   angle: number; spin: number; friendly: boolean;
+  /** 發射者（組隊戰績歸屬） */
+  owner?: StatRef;
 }
-interface Pickup { x: number; y: number; vx: number; vy: number; kind: "gem" | "coin" | "meat" | "magnet" | "bomb" | "chest"; value: number; magnet: boolean; phase: number }
+interface Pickup { id: number; x: number; y: number; vx: number; vy: number; kind: "gem" | "coin" | "meat" | "magnet" | "bomb" | "chest"; value: number; magnet: boolean; phase: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string; gravity: number; shape: "circle" | "rect" | "heart" | "star" | "spark" | "leaf" | "smoke" | "soul" }
 interface DmgText { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; text: string; color: string; size: number }
-interface Zone { x: number; y: number; radius: number; dps: number; life: number; kind: string; tick: number }
+interface Zone { x: number; y: number; radius: number; dps: number; life: number; kind: string; tick: number; owner?: StatRef }
 interface Telegraph { x: number; y: number; radius: number; t: number; maxT: number; dmg: number; kind: string }
 interface SlashFx { x: number; y: number; angle: number; arc: number; radius: number; life: number; maxLife: number; color: string }
 interface RingFx { x: number; y: number; radius: number; maxRadius: number; life: number; color: string; width: number }
 interface BoltFx { x1: number; y1: number; x2: number; y2: number; life: number }
 interface PillarFx { x: number; y: number; life: number; maxLife: number; color: string; width: number; height: number }
 interface OwnedWeapon { id: string; level: number; evolved: boolean; timer: number; angle: number; side: number }
+/** AI 隊友（組隊闖關）：跟隨陣型、自動攻擊、撿寶石、避大招、可救援 */
+interface Companion {
+  hero: HeroDef; slot: number;
+  x: number; y: number; facing: number; walkPhase: number; moving: boolean;
+  hp: number; maxHp: number; speed: number; dmgMul: number; crit: number;
+  armor: number; magnetR: number; cdMul: number; areaMul: number;
+  weapons: OwnedWeapon[]; iframes: number; hurtFlash: number; attack: number;
+  down: boolean; reviveProg: number; stats: StatRef;
+  anchorX: number; anchorY: number; stuckT: number; escapeT: number; escapeSide: number;
+  gemTarget: { x: number; y: number } | null; gemScanT: number;
+  /** 真人連線：remote 為真人玩家（移動由輸入控制、武器由該玩家選卡）；斷線時 aiTakeover 由 AI 接管 */
+  remote?: boolean; playerId?: string; nickname?: string;
+  inputX: number; inputY: number; inputAt: number; connected: boolean;
+  ownPassives: Map<string, number>;
+}
 
 const TAU = Math.PI * 2;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -108,6 +164,36 @@ export class Engine {
 
   private weapons: OwnedWeapon[] = [];
   private passives = new Map<string, number>();
+  // 組隊闖關（AI 隊友）：companions 為空即單人模式，行為與舊版完全相同
+  private companions: Companion[] = [];
+  private bond: TeamBond | null = null;
+  private comboCharge = 0;
+  private comboCount = 0;
+  private playerDown = false;
+  private playerReviveProg = 0;
+  private teamRescueLeft = 1;
+  private playerStats: StatRef = { kills: 0, damage: 0, rescues: 0, downCount: 0 };
+  private currentAttacker: StatRef = this.playerStats;
+  /** 目前施放者戰績（武器行為建立區域時標記歸屬） */
+  get currentStats(): StatRef { return this.currentAttacker; }
+  private currentCompanion: Companion | null = null;
+  private playerMoveAngle = -Math.PI / 2;
+  get teamMode() { return this.companions.length > 0; }
+  /** 真人連線模式（房主權威）：netMode 時升級不暫停、快照由外部傳輸 */
+  netMode = false;
+  netHooks: {
+    onSharedLevelUp?: (level: number) => void;
+    onGuestChoice?: (choice: Choice) => void;
+    onGuestCombo?: () => void;
+  } | null = null;
+  /** 客人端（非房主）：只渲染房主快照＋預測自身移動 */
+  netGuest = false;
+  private selfPlayerId = "";
+  private guestBoss: { name: string; hp: number; maxHp: number } | null = null;
+  private guestLastLevel = 1;
+  private guestSynced = false; // 首份快照只同步等級（中途加入不補發一串選卡，配裝由房主補強）
+  private enemyTargets = new Map<number, { x: number; y: number }>();
+  private companionTargets = new Map<string, { x: number; y: number }>();
   enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
   private eProjectiles: Projectile[] = [];
@@ -127,6 +213,8 @@ export class Engine {
   time = 0; private kills = 0; private coins = 0;
   private spawnAcc = 0; private firedEvents = new Set<string>();
   private boss: Enemy | null = null;
+  private enemySeq = 0;
+  private pickupSeq = 0;
   shake = 0; private hitstop = 0;
   /** 螢幕震動開關（設定可關；關閉時 shake 一律歸零，hitstop 保留） */
   shakeEnabled = true;
@@ -165,7 +253,8 @@ export class Engine {
   private started = false;
   private lastRenderAt = 0;
 
-  constructor(canvas: HTMLCanvasElement, heroId: string, map: MapDef, profile: Profile, cb: Callbacks) {
+  constructor(canvas: HTMLCanvasElement, heroId: string, map: MapDef, profile: Profile, cb: Callbacks,
+    opts: { teamIds?: string[]; remote?: RemotePlayerInfo[]; guestSelfId?: string; guestPlayers?: RemotePlayerInfo[]; selfPlayerId?: string } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0]!;
@@ -175,8 +264,37 @@ export class Engine {
     this.weapons = [{ id: this.hero.weapon, level: 1, evolved: false, timer: 0.3, angle: 0, side: 1 }];
     this.reviveLeft = (profile.upgrades["m_revive"] ?? 0) > 0 ? 1 : 0;
     this.shakeEnabled = profile.shake !== false;
+    // 組隊闖關：建立隊友（AI 或真人遠端玩家，最多 2 名）並判定羈絆
+    this.selfPlayerId = opts.selfPlayerId ?? opts.guestSelfId ?? "";
+    if (opts.guestSelfId) { this.netGuest = true; this.netMode = true; }
+    if (opts.remote && opts.remote.length > 0) this.netMode = true;
+    const entries: { heroId: string; remote?: RemotePlayerInfo }[] = opts.guestPlayers
+      ? opts.guestPlayers.filter((pl) => pl.playerId !== opts.guestSelfId).slice(0, 2).map((pl) => ({ heroId: pl.heroId, remote: pl }))
+      : opts.remote && opts.remote.length > 0
+        ? opts.remote.slice(0, 2).map((pl) => ({ heroId: pl.heroId, remote: pl }))
+        : [...new Set(opts.teamIds ?? [])].filter((id) => id !== heroId).slice(0, 2).map((id) => ({ heroId: id }));
+    if (entries.length > 0) {
+      this.bond = matchTeamBond([heroId, ...entries.map((e) => e.heroId)]).bond;
+      this.companions = entries.map((entry, i) => {
+        const hero = HEROES.find((h) => h.id === entry.heroId) ?? HEROES[0]!;
+        const start = findClearPoint(this.theme(), (i === 0 ? -78 : 78), 52, 16);
+        return {
+          hero, slot: i, x: start.x, y: start.y, facing: 1, walkPhase: rand(0, TAU), moving: false,
+          hp: hero.hp, maxHp: hero.hp, speed: hero.speed, dmgMul: hero.damage, crit: hero.crit,
+          armor: hero.armor, magnetR: hero.magnet * 1.2, cdMul: 1, areaMul: 1,
+          weapons: [{ id: hero.weapon, level: 1, evolved: false, timer: 0.55 + i * 0.35, angle: 0, side: 1 }],
+          iframes: 0, hurtFlash: 0, attack: 0, down: false, reviveProg: 0,
+          stats: { kills: 0, damage: 0, rescues: 0, downCount: 0 },
+          anchorX: start.x, anchorY: start.y, stuckT: 0, escapeT: 0, escapeSide: i === 0 ? 1 : -1,
+          gemTarget: null, gemScanT: rand(0, 0.15),
+          inputX: 0, inputY: 0, inputAt: 0, connected: true, ownPassives: new Map(),
+          remote: !!entry.remote, playerId: entry.remote?.playerId, nickname: entry.remote?.nickname,
+        };
+      });
+    }
     this.recompute();
     this.hp = this.maxHp;
+    for (const c of this.companions) c.hp = c.maxHp;
     // 手機/低階裝置直接從中畫質起步，避免先卡頓再降級；桌機維持高畫質
     const nav = navigator as Navigator & { deviceMemory?: number };
     const cores = nav.hardwareConcurrency ?? 8;
@@ -193,7 +311,8 @@ export class Engine {
   }
   private onVisibility = () => {
     // 切到背景（來電/切 App）自動暫停：避免回來時 dt 跳變與音效/迴圈堆積
-    if (document.hidden && !this.paused && !this.over && !this.destroyed) {
+    // 連線組隊不自動暫停：房主暫停會凍結全隊、客人暫停無 UI 可恢復；dt 已 clamp，切回來直接續打
+    if (document.hidden && !this.netMode && !this.paused && !this.over && !this.destroyed) {
       this.paused = true;
       this.cb.onAutoPause?.();
     }
@@ -251,6 +370,7 @@ export class Engine {
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+    if (k === " " && !e.repeat) this.triggerCombo();
     this.keys.add(k);
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
@@ -294,9 +414,14 @@ export class Engine {
     try { this.resize(); this.render(); this.lastRenderAt = performance.now(); } catch { /* 下一幀再試 */ }
     if (this.errorStreak >= 8 && !this.paused) {
       this.errorStreak = 0;
-      this.paused = true;
-      this.cb.onBanner("⚠️ 已自動修復異常", "遊戲已暫停，按繼續即可接著打");
-      this.cb.onError?.();
+      if (this.netMode) {
+        // 連線模式不暫停（無暫停 UI、且會凍結全隊），只提示並繼續
+        this.cb.onBanner("⚠️ 已自動修復異常", "連線戰鬥繼續進行");
+      } else {
+        this.paused = true;
+        this.cb.onBanner("⚠️ 已自動修復異常", "遊戲已暫停，按繼續即可接著打");
+        this.cb.onError?.();
+      }
     }
   }
   start() {
@@ -305,7 +430,10 @@ export class Engine {
     audio.init(); audio.startBgm();
     this.lastT = performance.now();
     this.lastFrameAt = this.lastT;
-    this.cb.onBanner(`${this.map.icon} ${this.map.name}`, `${this.hero.name} 出陣！8 分鐘決戰：3:30 中 Boss、7:00 ${this.map.bossName}`);
+    this.cb.onBanner(`${this.map.icon} ${this.map.name}${this.teamMode ? "・組隊闖關" : ""}`,
+      this.teamMode
+        ? `${this.hero.name} 率 ${this.companions.map((c) => c.hero.name).join("、")} 出陣！羈絆「${this.bond!.name}」${this.bond!.buffDesc}`
+        : `${this.hero.name} 出陣！8 分鐘決戰：3:30 中 Boss、7:00 ${this.map.bossName}`);
     this.pushHud();
     try { this.render(); } catch (err) { this.handleError(err); } // 同步繪製首幀，避免 rAF 被 webview 節流時黑屏
     this.lastRenderAt = performance.now();
@@ -365,6 +493,39 @@ export class Engine {
     this.cdMul = Math.pow(0.92, p.get("wind_boots") ?? 0);
     this.areaMul = 1 + (p.get("strong_bow") ?? 0) * 0.12;
     this.regen = (p.get("wine_gourd") ?? 0) * 0.6;
+    if (this.teamMode && this.bond) {
+      // 羈絆增益（全隊）；組隊經驗/金幣係數下修，平衡三人擊殺量（模擬校準）
+      const b = this.bond;
+      this.dmgMul *= 1 + b.dmg;
+      this.speed *= 1 + b.speed;
+      const bondedMax = Math.round(this.maxHp * (1 + b.hp));
+      if (bondedMax > this.maxHp && this.time > 0) this.hp += bondedMax - this.maxHp;
+      this.maxHp = bondedMax;
+      this.expMul *= 0.75 * (1 + b.exp);
+      this.goldMul *= 0.52 * (1 + b.gold);
+      // AI 隊友屬性：起始能力＋局外強化與共享被動的 70%＋羈絆；傷害略縮放避免三人火力溢出
+      for (const c of this.companions) {
+        const ch = c.hero;
+        // AI 隊友共享主控被動 70%；真人隊友用自己選的被動（全額）
+        const cp = (id: string) => c.remote ? (c.ownPassives.get(id) ?? 0) : (p.get(id) ?? 0) * 0.7;
+        const prevC = c.maxHp;
+        c.maxHp = Math.round((ch.hp + (u["m_hp"] ?? 0) * 5 + cp("elixir") * 25) * (1 + b.hp));
+        if (c.maxHp > prevC && this.time > 0 && !c.down) c.hp = Math.min(c.maxHp, c.hp + (c.maxHp - prevC));
+        c.speed = Math.min(315, ch.speed * 1.10 * (1 + (u["m_speed"] ?? 0) * 0.03 + cp("war_horse") * 0.08) * (1 + b.speed));
+        c.dmgMul = ch.damage * (1 + (u["m_dmg"] ?? 0) * 0.04 + cp("war_drum") * 0.10) * (1 + b.dmg) * 0.78;
+        c.armor = ch.armor + (u["m_armor"] ?? 0) + cp("iron_armor") * 2;
+        c.magnetR = ch.magnet * 1.05 * (1 + (u["m_magnet"] ?? 0) * 0.12 + cp("jade_seal") * 0.45);
+        c.crit = ch.crit + cp("lucky_charm") * 0.06;
+        c.cdMul = Math.pow(0.92, cp("wind_boots")) * 1.10;
+        c.areaMul = 1 + cp("strong_bow") * 0.12;
+      }
+      // 真人隊友的經驗/金幣被動貢獻全隊
+      for (const c of this.companions) {
+        if (!c.remote) continue;
+        this.expMul *= 1 + (c.ownPassives.get("strategy_book") ?? 0) * 0.12;
+        this.goldMul *= 1 + (c.ownPassives.get("money_bag") ?? 0) * 0.25;
+      }
+    }
   }
 
   // ---------- 主更新 ----------
@@ -377,10 +538,11 @@ export class Engine {
       if (this.overTimer <= 0 && !this.destroyed) {
         this.paused = true;
         this.pushHud();
-        this.cb.onGameOver({ victory: this.victory, time: Math.floor(this.time), kills: this.kills, level: this.level, coins: this.coins, heroId: this.hero.id, mapId: this.map.id });
+        this.cb.onGameOver(this.makeResult());
       }
       return;
     }
+    if (this.netGuest) { this.updateGuest(dt); return; }
     this.time += dt;
     this.iframes = Math.max(0, this.iframes - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);
@@ -399,9 +561,11 @@ export class Engine {
       else this.spawnParticle(ax, ay, rand(-34, -8), rand(8, 30), rand(2.2, 3.6), rand(3.2, 5.4), ["#E8A2B8", "#8FA998", "#B03A2E", "#E8DCC0"][Math.floor(Math.random() * 4)]!, 4, "leaf");
     }
     this.gemComboT -= dt; if (this.gemComboT <= 0) this.gemCombo = 0;
-    if (this.regen > 0) this.hp = Math.min(this.maxHp, this.hp + this.regen * dt);
+    if (this.regen > 0 && !this.playerDown) this.hp = Math.min(this.maxHp, this.hp + this.regen * dt);
+    if (this.teamMode) this.comboCharge = Math.min(1, this.comboCharge + dt / 42);
 
     this.movePlayer(dt);
+    if (this.teamMode) this.updateCompanions(dt);
     this.spawner(dt);
     this.buildGrid();
     this.updateWeapons(dt);
@@ -418,14 +582,17 @@ export class Engine {
     if (this.hudTimer <= 0) { this.hudTimer = this.quality === 2 ? 0.2 : 0.12; this.pushHud(); }
     if (this.pendingLevels > 0 && !this.over) {
       this.pendingLevels--;
-      this.paused = true;
+      // 連線組隊不暫停全隊：升級選卡在戰鬥中進行（UI 有倒數自動選），避免卡住隊友
+      if (!this.netMode) this.paused = true;
       audio.levelup();
       this.pushHud();
       this.cb.onLevelUp(this.makeChoices());
+      if (this.netMode) this.netHooks?.onSharedLevelUp?.(this.level);
     }
   }
 
   private movePlayer(dt: number) {
+    if (this.playerDown) { this.moving = false; this.camX = this.px; this.camY = this.py; return; }
     let mx = this.joyX, my = this.joyY;
     if (this.keys.has("a") || this.keys.has("arrowleft")) mx -= 1;
     if (this.keys.has("d") || this.keys.has("arrowright")) mx += 1;
@@ -438,6 +605,7 @@ export class Engine {
       this.px += mx * n * this.speed * dt;
       this.py += my * n * this.speed * dt;
       if (Math.abs(mx) > 0.1) this.facing = mx > 0 ? 1 : -1;
+      this.playerMoveAngle = Math.atan2(my, mx);
       this.walkPhase += dt * 11;
       if (Math.random() < dt * 6) this.spawnParticle(this.px + rand(-8, 8), this.py + 15, rand(-14, 14), rand(-6, 4), 0.5, rand(2, 4), "rgba(255,250,235,0.5)", 0, "circle");
     }
@@ -456,7 +624,7 @@ export class Engine {
     const timeline = this.timeline();
     const tl = timeline[this.segment()]!;
     const cap = this.quality === 2 ? 170 : 205; // 場上敵人軟上限（效能＋避免密度失控）
-    this.spawnAcc += tl.spawnPerSec * dt * this.map.spawnMul;
+    this.spawnAcc += tl.spawnPerSec * dt * this.map.spawnMul * (this.teamMode ? 1.42 : 1);
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       if (this.enemies.length < cap) this.spawnEnemy(this.pickEnemyDef());
@@ -472,8 +640,8 @@ export class Engine {
       ev(`ev${m}`, m * SEGMENT_SEC, () => {
         // Boss 在場時事件怪潮減半：避免中 Boss＋包圍疊加成無解局面
         const bossAlive = this.enemies.some((en) => en.boss && !en.dead);
-        if (e === "ring") { this.cb.onBanner("⚠️ 敵軍包圍！", "四面八方湧來了"); this.ringSpawn(bossAlive ? 28 : t < 90 ? 36 : 48); }
-        if (e === "swarm") { this.cb.onBanner("🌊 怪潮來襲！", "撐住這一波"); const n = bossAlive ? 32 : 56; for (let i = 0; i < n; i++) this.spawnEnemy(this.pickEnemyDef()); }
+        if (e === "ring") { this.cb.onBanner("⚠️ 敵軍包圍！", "四面八方湧來了"); this.ringSpawn(Math.round((bossAlive ? 28 : t < 90 ? 36 : 48) * (this.teamMode ? 1.25 : 1))); }
+        if (e === "swarm") { this.cb.onBanner("🌊 怪潮來襲！", "撐住這一波"); const n = Math.round((bossAlive ? 32 : 56) * (this.teamMode ? 1.25 : 1)); for (let i = 0; i < n; i++) this.spawnEnemy(this.pickEnemyDef()); }
         if (e === "elite") {
           const n = t >= 360 ? 2 : 1; // 6 分鐘後雙精英，寶箱掉落加倍
           this.cb.onBanner(n > 1 ? "👑👑 雙精英敵人出現！" : "👑 精英敵人出現！", "擊敗可獲得寶箱");
@@ -531,14 +699,16 @@ export class Engine {
     const pos = findClearPoint(this.theme(), rawPos.x, rawPos.y, def.radius * (elite ? 1.7 : 1));
     const tl = this.timeline()[this.segment()]!;
     // 精英血量：8 倍（舊版 22 倍在 8 分鐘節奏下幾乎打不死、寶箱拿不到），並封頂避免力士精英變成無敵牆
+    const teamHp = this.teamMode ? 2.15 : 1;
     const hp = elite
-      ? Math.min(def.hp * tl.hpMul * this.map.hpMul * 7, 6500)
-      : def.hp * tl.hpMul * this.map.hpMul;
+      ? Math.min(def.hp * tl.hpMul * this.map.hpMul * 7 * teamHp, this.teamMode ? 11800 : 6500)
+      : def.hp * tl.hpMul * this.map.hpMul * teamHp;
     this.enemies.push({
+      id: ++this.enemySeq,
       def, x: pos.x, y: pos.y, vx: 0, vy: 0, hp, maxHp: hp,
       speed: def.speed * rand(0.88, 1.12) * (1 + this.segment() * 0.008) * (elite ? 0.92 : 1),
       // 傷害成長放緩（每段 +3%）：密度已大幅提高，單隻再疊舊版成長會中段秒死
-      damage: def.damage * (1 + this.segment() * 0.03) * (elite ? 1.35 : 1),
+      damage: def.damage * (1 + this.segment() * 0.03) * (elite ? 1.35 : 1) * (this.teamMode ? 0.92 : 1),
       radius: def.radius * (elite ? 1.7 : 1),
       flash: 0, phase: rand(0, TAU), touchCd: 0, shootCd: rand(1, 2.4), dashCd: rand(1.5, 3), dashT: 0,
       slowT: 0, burnT: 0, burnDps: 0, poisonT: 0, poisonDps: 0, charmedT: 0,
@@ -554,8 +724,9 @@ export class Engine {
     const pos = findClearPoint(this.theme(), this.px + Math.cos(ba) * br, this.py + Math.sin(ba) * br * 0.82, def.radius);
     const mapMul = this.map.id === "hulao" && isFinal ? 1 : 1;
     const e: Enemy = {
+      id: ++this.enemySeq,
       def: enemyById("brute"), x: pos.x, y: pos.y, vx: 0, vy: 0,
-      hp: def.hp * mapMul, maxHp: def.hp * mapMul, speed: def.speed,
+      hp: def.hp * mapMul * (this.teamMode ? 2.3 : 1), maxHp: def.hp * mapMul * (this.teamMode ? 2.3 : 1), speed: def.speed,
       damage: def.damage, radius: def.radius, flash: 0, phase: 0, touchCd: 0,
       shootCd: 2, dashCd: 3, dashT: 0, slowT: 0, burnT: 0, burnDps: 0,
       poisonT: 0, poisonDps: 0, charmedT: 0, elite: false, boss: def,
@@ -617,6 +788,8 @@ export class Engine {
     const crit = !opts.noCrit && Math.random() < this.crit + (opts.critBonus ?? 0);
     const dmg = raw * this.dmgMul * (crit ? (opts.critMul ?? 2) : 1) * rand(0.9, 1.1);
     e.hp -= dmg;
+    e.lastHitBy = this.currentAttacker;
+    this.currentAttacker.damage += dmg;
     e.flash = crit ? 0.16 : 0.12;
     if (knock > 0 && !e.boss) { const m = e.elite ? 0.3 : 1.28; e.knockX += kx * knock * m; e.knockY += ky * knock * m; }
     if (opts.slow) e.slowT = Math.max(e.slowT, opts.slow);
@@ -648,6 +821,16 @@ export class Engine {
   /** 回復玩家生命（吸血等武器用）；回傳實際回復量。 */
   healPlayer(amount: number): number {
     if (this.over || amount <= 0) return 0;
+    if (this.currentCompanion) {
+      const c = this.currentCompanion;
+      if (c.down) return 0;
+      const beforeC = c.hp;
+      c.hp = Math.min(c.maxHp, c.hp + amount);
+      const healedC = c.hp - beforeC;
+      if (healedC >= 1) this.addText(c.x, c.y - 46, `💚 +${Math.round(healedC)}`, "#8FC97F", 16);
+      return healedC;
+    }
+    if (this.playerDown) return 0;
     const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + amount);
     const healed = this.hp - before;
@@ -661,6 +844,8 @@ export class Engine {
     if (e.dead) return;
     e.dead = true;
     this.kills++;
+    (e.lastHitBy ?? this.playerStats).kills++;
+    if (this.teamMode) this.comboCharge = Math.min(1, this.comboCharge + (e.boss ? 0.16 : e.elite ? 0.09 : 0.0016));
     audio.kill();
     const burst = e.boss ? 72 : e.elite ? 38 : 16;
     for (let i = 0; i < burst; i++) {
@@ -715,10 +900,10 @@ export class Engine {
     if (this.pickups.length > 560 && kind !== "chest") return;
     // 拾取保護：寶石/寶箱不落在物件內（磁鐵吸取仍可越過物件飛向玩家）
     const clear = findClearPoint(this.theme(), x, y, kind === "chest" ? 18 : 11);
-    this.pickups.push({ x: clear.x, y: clear.y, vx: rand(-30, 30), vy: rand(-50, -10), kind, value, magnet: false, phase: rand(0, TAU) });
+    this.pickups.push({ id: ++this.pickupSeq, x: clear.x, y: clear.y, vx: rand(-30, 30), vy: rand(-50, -10), kind, value, magnet: false, phase: rand(0, TAU) });
   }
   private hurtPlayer(raw: number) {
-    if (this.iframes > 0 || this.over) return;
+    if (this.iframes > 0 || this.over || this.playerDown) return;
     const dmg = Math.max(1, raw - this.armor);
     this.hp -= dmg;
     this.iframes = 0.4;
@@ -732,7 +917,18 @@ export class Engine {
       this.spawnParticle(this.px, this.py - 12, Math.cos(a) * rand(130, 240), Math.sin(a) * rand(130, 240) - 40, 0.28, 3.2, "#FFB8A8", 90, "spark");
     }
     if (this.hp <= 0) {
-      if (this.reviveLeft > 0) {
+      if (this.teamMode && this.teamRescueLeft > 0 && this.companions.some((c) => !c.down)) {
+        // 主控倒下：隊友可救援一次（靠近讀條），全隊倒下才敗北
+        this.hp = 0;
+        this.playerDown = true;
+        this.playerReviveProg = 0;
+        this.playerStats.downCount++;
+        this.iframes = 999;
+        this.cb.onBanner("🆘 你倒下了！", "隊友正在趕來救援，撐住！");
+        audio.defeat();
+        this.rings.push({ x: this.px, y: this.py, radius: 12, maxRadius: 170, life: 0.6, color: "#E85D4E", width: 8 });
+        this.pushHud();
+      } else if (this.reviveLeft > 0) {
         this.reviveLeft--;
         this.hp = this.maxHp * 0.5;
         this.iframes = 2.5;
@@ -765,6 +961,356 @@ export class Engine {
     else this.cb.onBanner("💀 力戰而亡", `${this.hero.name} 的傳說到此為止…`);
   }
 
+  // ---------- 組隊：AI 隊友 / 救援 / 合擊 ----------
+  private companionRadius(c: Companion) { return 16 * (c.hero.visual?.scale ?? 1); }
+  private hurtCompanion(c: Companion, raw: number) {
+    if (c.iframes > 0 || c.down || this.over) return;
+    const dmg = Math.max(1, raw - c.armor);
+    c.hp -= dmg;
+    c.iframes = 0.45;
+    c.hurtFlash = 1;
+    audio.hurt();
+    this.addText(c.x, c.y - 42, `-${Math.round(dmg)}`, "#E85D4E", 17);
+    for (let i = 0; i < 6; i++) this.spawnParticle(c.x, c.y - 8, rand(-110, 110), rand(-130, 0), 0.4, rand(2, 4.2), "#E85D4E", 300, "circle");
+    if (c.hp <= 0) {
+      c.hp = 0;
+      c.down = true;
+      c.reviveProg = 0;
+      c.stats.downCount++;
+      const label = c.nickname ?? c.hero.name;
+      this.cb.onBanner(`🆘 ${label} 倒下了！`, "靠近他身邊救援讀條");
+      this.rings.push({ x: c.x, y: c.y, radius: 12, maxRadius: 160, life: 0.6, color: "#E85D4E", width: 8 });
+      audio.defeat();
+      this.checkTeamWipe();
+      this.pushHud();
+    }
+  }
+  private checkTeamWipe() {
+    if (this.over || !this.teamMode) return;
+    const playerAlive = !this.playerDown && this.hp > 0;
+    if (!playerAlive && this.companions.every((c) => c.down)) this.loseGame();
+  }
+  private reviveCompanion(c: Companion, rescuer: StatRef) {
+    c.down = false;
+    c.hp = Math.round(c.maxHp * 0.45);
+    c.iframes = 2.2;
+    c.reviveProg = 0;
+    rescuer.rescues++;
+    const label = c.nickname ?? c.hero.name;
+    this.addText(c.x, c.y - 52, `💚 ${label} 站起來了！`, "#8FC97F", 19);
+    this.cb.onBanner(`💚 ${label} 被救援成功！`, "以 45% 生命重返戰場");
+    audio.evolve();
+    this.rings.push({ x: c.x, y: c.y, radius: 10, maxRadius: 210, life: 0.6, color: "#A8E0A0", width: 8 });
+    for (let i = 0; i < 16; i++) this.spawnParticle(c.x + rand(-16, 16), c.y - 10, rand(-30, 30), rand(-110, -40), 0.6, 4, "#A8E0A0", -40, "heart");
+    this.pushHud();
+  }
+  private revivePlayer(rescuer: StatRef) {
+    this.playerDown = false;
+    this.teamRescueLeft = Math.max(0, this.teamRescueLeft - 1);
+    this.hp = Math.round(this.maxHp * 0.42);
+    this.iframes = 2.5;
+    this.playerReviveProg = 0;
+    rescuer.rescues++;
+    this.cb.onBanner("💚 隊友把你救起來了！", "以 42% 生命重返戰場（救援機會已用完）");
+    audio.evolve();
+    this.rings.push({ x: this.px, y: this.py, radius: 10, maxRadius: 240, life: 0.65, color: "#A8E0A0", width: 9 });
+    this.pushHud();
+  }
+  /** 羈絆合擊技：充能滿格施放（按鈕 / 空白鍵 / 隊友連線觸發） */
+  triggerCombo(): boolean {
+    if (!this.teamMode || !this.bond || this.over || this.comboCharge < 1) return false;
+    if (this.netGuest) { this.netHooks?.onGuestCombo?.(); return true; } // 客人（含空白鍵）只送請求，房主權威施放
+    if (this.playerDown && this.companions.every((c) => c.down)) return false;
+    this.comboCharge = 0;
+    this.comboCount++;
+    const bond = this.bond;
+    this.cb.onBanner(`${bond.icon} 合擊・${bond.comboName}！`, `羈絆「${bond.name}」${bond.buffDesc}`);
+    audio.evolve(); audio.explosion(); audio.thunder();
+    this.addShake(11);
+    this.hitstop = Math.max(this.hitstop, 0.09);
+    const actors = [...(this.playerDown ? [] : [{ x: this.px, y: this.py }]), ...this.companions.filter((c) => !c.down)];
+    for (const a of actors) {
+      this.pillars.push({ x: a.x, y: a.y, life: 1.15, maxLife: 1.15, color: bond.color, width: 62, height: 380 });
+      this.rings.push({ x: a.x, y: a.y, radius: 14, maxRadius: 330, life: 0.7, color: bond.color, width: 10 });
+      for (let i = 0; i < 22; i++) {
+        const ang = Math.random() * TAU, sp = rand(70, 330);
+        this.spawnParticle(a.x, a.y - 14, Math.cos(ang) * sp, Math.sin(ang) * sp - 70, rand(0.45, 0.95), rand(3, 6.5), [bond.color, "#FFF3D6", "#F2C84B"][i % 3]!, 220, i % 4 === 0 ? "star" : "circle");
+      }
+    }
+    // 全隊合擊傷害（以隊伍中心大範圍）＋遲緩＋全隊回復
+    const dmg = 150 + this.level * 24;
+    const prevAttacker = this.currentAttacker;
+    this.currentAttacker = this.playerStats;
+    for (const e of [...this.enemies]) {
+      if (e.dead || e.charmedT > 0) continue;
+      const d = Math.hypot(e.x - this.px, e.y - this.py);
+      if (d < 660) this.damageEnemy(e, e.boss ? dmg * 0.62 : dmg, 460, (e.x - this.px) / (d || 1), (e.y - this.py) / (d || 1), { slow: 1.3 });
+    }
+    this.currentAttacker = prevAttacker;
+    if (!this.playerDown) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.12);
+    for (const c of this.companions) if (!c.down) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.12);
+    this.pushHud();
+    return true;
+  }
+  /** 隊友自動配裝（共享等級升級時）：進化 > 補新武器（上限隨等級）> 升最低等武器 */
+  private companionAutoBuild(c: Companion) {
+    if (c.remote && c.connected) return; // 真人隊友自己選卡
+    const evolve = c.weapons.find((w) => w.level >= 5 && !w.evolved && (this.passives.get(weaponById(w.id).pairPassive) ?? 0) > 0);
+    if (evolve) {
+      evolve.evolved = true;
+      this.addText(c.x, c.y - 56, `🌟 ${c.hero.name} ${weaponById(evolve.id).evolveName}！`, "#F2C84B", 17);
+      return;
+    }
+    const targetCount = Math.min(4, 1 + Math.floor(this.level / 6));
+    if (c.weapons.length < targetCount) {
+      const owned = new Set(c.weapons.map((w) => w.id));
+      const pool = WEAPONS.filter((w) => !owned.has(w.id));
+      const aoe = pool.filter((w) => w.aoe);
+      const pickFrom = aoe.length && Math.random() < 0.72 ? aoe : pool;
+      const pick = pickFrom[Math.floor(Math.random() * pickFrom.length)]!;
+      c.weapons.push({ id: pick.id, level: 1, evolved: false, timer: 0.4, angle: 0, side: 1 });
+      this.addText(c.x, c.y - 56, `${pick.icon} ${c.hero.name} 獲得${pick.name}`, "#BFE3D8", 15);
+      return;
+    }
+    const up = [...c.weapons].filter((w) => w.level < 5).sort((a, b) => a.level - b.level)[0];
+    if (up) {
+      up.level++;
+      this.addText(c.x, c.y - 56, `${weaponById(up.id).icon} ${c.hero.name} ${weaponById(up.id).name} Lv.${up.level}`, "#BFE3D8", 15);
+    }
+  }
+  private updateCompanions(dt: number) {
+    // 救援讀條：主控倒下由最近的存活隊友救援；隊友倒下由主控或另一名隊友救援
+    if (this.playerDown) {
+      const rescuer = this.companions.filter((c) => !c.down)
+        .sort((a, b) => dist2(a.x, a.y, this.px, this.py) - dist2(b.x, b.y, this.px, this.py))[0];
+      if (rescuer && dist2(rescuer.x, rescuer.y, this.px, this.py) < 58 * 58) {
+        this.playerReviveProg += dt / 2.6;
+        if (Math.random() < dt * 7) this.spawnParticle(this.px + rand(-16, 16), this.py - 12, rand(-16, 16), rand(-72, -34), 0.55, 3.8, "#A8E0A0", -40, "heart");
+        if (this.playerReviveProg >= 1) this.revivePlayer(rescuer.stats);
+      } else {
+        this.playerReviveProg = Math.max(0, this.playerReviveProg - dt * 0.06);
+      }
+    }
+    for (const c of this.companions) {
+      if (!c.down) continue;
+      let rescuerStats: StatRef | null = null;
+      if (!this.playerDown && dist2(this.px, this.py, c.x, c.y) < 60 * 60) rescuerStats = this.playerStats;
+      else {
+        const mate = this.companions.find((o) => o !== c && !o.down && dist2(o.x, o.y, c.x, c.y) < 58 * 58);
+        if (mate) rescuerStats = mate.stats;
+      }
+      if (rescuerStats) {
+        c.reviveProg += dt / 2.3;
+        if (Math.random() < dt * 7) this.spawnParticle(c.x + rand(-16, 16), c.y - 12, rand(-16, 16), rand(-72, -34), 0.55, 3.8, "#A8E0A0", -40, "heart");
+        if (c.reviveProg >= 1) this.reviveCompanion(c, rescuerStats);
+      } else {
+        c.reviveProg = Math.max(0, c.reviveProg - dt * 0.06);
+      }
+    }
+    for (const c of this.companions) {
+      c.iframes = Math.max(0, c.iframes - dt);
+      c.hurtFlash = Math.max(0, c.hurtFlash - dt * 2.4);
+      c.attack = Math.max(0, c.attack - dt * 3.4);
+      if (c.down) { c.moving = false; continue; }
+      const cRegen = c.remote ? (c.ownPassives.get("wine_gourd") ?? 0) * 0.6 : this.regen * 0.7;
+      if (cRegen > 0) c.hp = Math.min(c.maxHp, c.hp + cRegen * dt);
+      this.moveCompanion(c, dt);
+    }
+  }
+  private moveCompanion(c: Companion, dt: number) {
+    let tx = this.px, ty = this.py;
+    let arriveR = 24;
+    let speedMul = 1;
+    const remoteControlled = c.remote && c.connected && this.time - c.inputAt < 1.2;
+    if (remoteControlled) {
+      // 真人輸入：方向向量移動（房主權威位置）
+      const len = Math.hypot(c.inputX, c.inputY);
+      c.moving = len > 0.12;
+      if (c.moving) {
+        const n = Math.min(len, 1) / (len || 1);
+        c.x += c.inputX * n * c.speed * dt;
+        c.y += c.inputY * n * c.speed * dt;
+        if (Math.abs(c.inputX) > 0.1) c.facing = c.inputX > 0 ? 1 : -1;
+        c.walkPhase += dt * 11;
+      }
+      this.resolveScratch.x = c.x; this.resolveScratch.y = c.y;
+      this.resolveEntity(this.resolveScratch, this.companionRadius(c));
+      c.x = this.resolveScratch.x; c.y = this.resolveScratch.y;
+      return;
+    }
+    // AI 目標優先序：救援主控 > 救援隊友（主控太遠時）> 撿寶石 > 陣型跟隨
+    const downedMate = this.companions.find((o) => o !== c && o.down);
+    if (this.playerDown) {
+      tx = this.px; ty = this.py; arriveR = 40; speedMul = 1.18;
+    } else if (downedMate && dist2(this.px, this.py, downedMate.x, downedMate.y) > 320 * 320) {
+      const nearest = this.companions.filter((o) => !o.down)
+        .sort((a, b) => dist2(a.x, a.y, downedMate.x, downedMate.y) - dist2(b.x, b.y, downedMate.x, downedMate.y))[0];
+      if (nearest === c) { tx = downedMate.x; ty = downedMate.y; arriveR = 42; speedMul = 1.15; }
+      else this.formationTarget(c, (x, y) => { tx = x; ty = y; });
+    } else {
+      // 寶石掃描（節流）：附近有寶石且主控較遠時順路撿
+      c.gemScanT -= dt;
+      if (c.gemScanT <= 0) {
+        c.gemScanT = 0.18;
+        c.gemTarget = null;
+        let bestD = 250 * 250;
+        for (const pk of this.pickups) {
+          if (pk.kind !== "gem" && pk.kind !== "coin") continue;
+          const d = dist2(pk.x, pk.y, c.x, c.y);
+          if (d < bestD && dist2(pk.x, pk.y, this.px, this.py) > d + 60 * 60) {
+            bestD = d;
+            c.gemTarget = { x: pk.x, y: pk.y };
+          }
+        }
+      }
+      if (c.gemTarget && dist2(c.x, c.y, this.px, this.py) < 340 * 340) {
+        tx = c.gemTarget.x; ty = c.gemTarget.y; arriveR = 18;
+      } else {
+        this.formationTarget(c, (x, y) => { tx = x; ty = y; });
+      }
+    }
+    let dx = tx - c.x, dy = ty - c.y;
+    const dist = Math.hypot(dx, dy);
+    // 落後太遠：加速追趕；極遠（被物件/怪潮隔開）直接傳送回隊伍附近，保證不卡死
+    const distToPlayer = Math.hypot(c.x - this.px, c.y - this.py);
+    if (distToPlayer > 780 && !this.playerDown) {
+      const pos = findClearPoint(this.theme(), this.px + (c.slot === 0 ? -70 : 70), this.py + 54, this.companionRadius(c));
+      c.x = pos.x; c.y = pos.y;
+      c.anchorX = c.x; c.anchorY = c.y; c.stuckT = 0;
+      this.rings.push({ x: c.x, y: c.y, radius: 8, maxRadius: 90, life: 0.45, color: c.hero.visual?.glow ?? "#BFE3D8", width: 5 });
+      return;
+    }
+    if (distToPlayer > 300) speedMul = Math.max(speedMul, 1.42);
+    else if (distToPlayer > 190) speedMul = Math.max(speedMul, 1.18);
+    let mvx = 0, mvy = 0;
+    if (dist > arriveR) {
+      mvx = (dx / dist) * c.speed * speedMul;
+      mvy = (dy / dist) * c.speed * speedMul;
+    }
+    // 避開 Boss 大招 / 投石預警範圍
+    for (const t of this.telegraphs) {
+      const d = Math.hypot(c.x - t.x, c.y - t.y);
+      if (d < t.radius + 26) {
+        const away = (t.radius + 46 - d) / (t.radius + 46);
+        mvx += ((c.x - t.x) / (d || 1)) * c.speed * 1.5 * away;
+        mvy += ((c.y - t.y) / (d || 1)) * c.speed * 1.5 * away;
+      }
+    }
+    // Boss 衝鋒時側移閃避
+    if (this.boss && !this.boss.dead && this.boss.skillT > 0) {
+      const d = Math.hypot(c.x - this.boss.x, c.y - this.boss.y);
+      if (d < 210) {
+        const side = c.slot === 0 ? 1 : -1;
+        mvx += (-(c.y - this.boss.y) / (d || 1)) * c.speed * 1.25 * side;
+        mvy += ((c.x - this.boss.x) / (d || 1)) * c.speed * 1.25 * side;
+      }
+    }
+    // 敵群太密時後撤拉開（低血更積極）
+    {
+      let nearCount = 0, cx = 0, cy = 0;
+      for (const e of this.enemiesNearInto(c.x, c.y, 62, this.scratchNear)) {
+        if (e.charmedT > 0) continue;
+        nearCount++; cx += e.x; cy += e.y;
+      }
+      const threshold = c.hp < c.maxHp * 0.35 ? 2 : 5;
+      if (nearCount >= threshold) {
+        cx /= nearCount; cy /= nearCount;
+        const d = Math.hypot(c.x - cx, c.y - cy) || 1;
+        mvx += ((c.x - cx) / d) * c.speed * 0.85;
+        mvy += ((c.y - cy) / d) * c.speed * 0.85;
+      }
+    }
+    // 防卡死側移逃逸（與敵人相同機制）
+    const mvLen = Math.hypot(mvx, mvy);
+    if (c.escapeT > 0) {
+      c.escapeT -= dt;
+      const pxn = dist > 1 ? -dy / dist : 0, pyn = dist > 1 ? dx / dist : 1;
+      mvx = (pxn * c.escapeSide * 1.1 + (dist > 1 ? dx / dist : 0) * 0.25) * c.speed;
+      mvy = (pyn * c.escapeSide * 1.1 + (dist > 1 ? dy / dist : 0) * 0.25) * c.speed;
+      c.anchorX = c.x; c.anchorY = c.y; c.stuckT = 0;
+    } else if (mvLen > c.speed * 0.4 && dist > arriveR + 40) {
+      if (Math.hypot(c.x - c.anchorX, c.y - c.anchorY) > 52) {
+        c.anchorX = c.x; c.anchorY = c.y; c.stuckT = 0;
+      } else {
+        c.stuckT += dt;
+        if (c.stuckT > 1.25) {
+          c.escapeT = 1.0;
+          const pxn = dist > 1 ? -dy / dist : 0, pyn = dist > 1 ? dx / dist : 1;
+          const clearPlus = !pointBlocked(this.theme(), c.x + pxn * 86, c.y + pyn * 86, this.companionRadius(c));
+          const clearMinus = !pointBlocked(this.theme(), c.x - pxn * 86, c.y - pyn * 86, this.companionRadius(c));
+          c.escapeSide = clearPlus && !clearMinus ? 1 : clearMinus && !clearPlus ? -1 : -c.escapeSide;
+          c.stuckT = 0;
+          c.anchorX = c.x; c.anchorY = c.y;
+        }
+      }
+    } else {
+      c.anchorX = c.x; c.anchorY = c.y; c.stuckT = 0;
+    }
+    // 避障繞行 + 實體碰撞（樹/巨石/城牆不可穿越）
+    const finalLen = Math.hypot(mvx, mvy);
+    if (finalLen > 12 && c.escapeT <= 0) {
+      const avoid = steerAround(this.theme(), c.x, c.y, this.companionRadius(c), mvx / finalLen, mvy / finalLen, c.slot === 0 ? 1 : -1);
+      mvx += avoid.x * c.speed * 1.25;
+      mvy += avoid.y * c.speed * 1.25;
+    }
+    c.moving = Math.hypot(mvx, mvy) > 24;
+    if (c.moving) {
+      c.x += mvx * dt;
+      c.y += mvy * dt;
+      c.walkPhase += dt * 11;
+      if (Math.abs(mvx) > 18) c.facing = mvx > 0 ? 1 : -1;
+    }
+    this.resolveScratch.x = c.x; this.resolveScratch.y = c.y;
+    this.resolveEntity(this.resolveScratch, this.companionRadius(c));
+    c.x = this.resolveScratch.x; c.y = this.resolveScratch.y;
+    // 面向最近敵人（攻擊姿勢方向）
+    const near = this.nearestEnemy(c.x, c.y, 430);
+    if (near && Math.abs(near.x - c.x) > 14) c.facing = near.x > c.x ? 1 : -1;
+  }
+  private formationTarget(c: Companion, set: (x: number, y: number) => void) {
+    // 陣型：主控移動方向後方左右 0.72 rad、距離 96（三角陣）
+    const back = this.playerMoveAngle + Math.PI + (c.slot === 0 ? -0.72 : 0.72);
+    set(this.px + Math.cos(back) * 96, this.py + Math.sin(back) * 96);
+  }
+  /** 以隊友為施放者執行武器行為：暫時切換座標/屬性，行為函式原封不動重用 */
+  private withCompanion(c: Companion, fn: () => void) {
+    const saved = {
+      px: this.px, py: this.py, facing: this.facing, dmgMul: this.dmgMul, crit: this.crit,
+      cdMul: this.cdMul, areaMul: this.areaMul, heroAttack: this.heroAttack,
+      attacker: this.currentAttacker, companion: this.currentCompanion,
+    };
+    this.px = c.x; this.py = c.y; this.facing = c.facing;
+    this.dmgMul = c.dmgMul; this.crit = c.crit; this.cdMul = c.cdMul; this.areaMul = c.areaMul;
+    this.heroAttack = c.attack;
+    this.currentAttacker = c.stats;
+    this.currentCompanion = c;
+    try { fn(); } finally {
+      c.x = this.px; c.y = this.py; c.facing = this.facing; c.attack = this.heroAttack;
+      this.px = saved.px; this.py = saved.py; this.facing = saved.facing;
+      this.dmgMul = saved.dmgMul; this.crit = saved.crit; this.cdMul = saved.cdMul;
+      this.areaMul = saved.areaMul; this.heroAttack = saved.heroAttack;
+      this.currentAttacker = saved.attacker; this.currentCompanion = saved.companion;
+    }
+  }
+  private makeResult(): RunResult {
+    const base: RunResult = {
+      victory: this.victory, time: Math.floor(this.time), kills: this.kills,
+      level: this.level, coins: this.coins, heroId: this.hero.id, mapId: this.map.id,
+    };
+    if (!this.teamMode) return base;
+    const members: MemberResult[] = [
+      { heroId: this.hero.id, name: this.hero.name, icon: this.hero.icon, isPlayer: true, kills: this.playerStats.kills, damage: Math.round(this.playerStats.damage), rescues: this.playerStats.rescues, downCount: this.playerStats.downCount },
+      ...this.companions.map((c) => ({
+        heroId: c.hero.id, name: c.nickname ? `${c.nickname}（${c.hero.name}）` : c.hero.name, icon: c.hero.icon, isPlayer: false,
+        kills: c.stats.kills, damage: Math.round(c.stats.damage), rescues: c.stats.rescues, downCount: c.stats.downCount,
+      })),
+    ];
+    return {
+      ...base, team: true, bondName: this.bond?.name, comboCount: this.comboCount,
+      rescues: members.reduce((a, m) => a + m.rescues, 0), members,
+    };
+  }
+
   // ---------- 敵人 AI ----------
   private updateEnemies(dt: number) {
     for (const e of this.enemies) {
@@ -779,8 +1325,18 @@ export class Engine {
       e.slowT = Math.max(0, e.slowT - dt);
       e.charmedT = Math.max(0, e.charmedT - dt);
 
-      // 目標：被魅惑時攻擊其他敵人
+      // 目標：被魅惑時攻擊其他敵人；組隊時追最近的存活隊員（略偏好主控，Boss 只追主控）
       let tx = this.px, ty = this.py;
+      let targetCompanion: Companion | null = null;
+      if (this.teamMode && e.charmedT <= 0 && !e.boss) {
+        let bestD = this.playerDown ? Infinity : dist2(e.x, e.y, this.px, this.py) * 0.68;
+        for (const c of this.companions) {
+          if (c.down) continue;
+          const d = dist2(e.x, e.y, c.x, c.y);
+          if (d < bestD) { bestD = d; targetCompanion = c; tx = c.x; ty = c.y; }
+        }
+        if (this.playerDown && !targetCompanion) { tx = e.x; ty = e.y; }
+      }
       if (e.charmedT > 0) {
         let best: Enemy | null = null, bd = 420 * 420;
         for (const o of this.enemiesNearInto(e.x, e.y, 420, this.scratchNear)) {
@@ -812,8 +1368,8 @@ export class Engine {
         e.shootCd -= dt;
         if (e.shootCd <= 0 && d < 520 && e.charmedT <= 0) {
           e.attackT = 1;
-          if (beh === "shooter") { e.shootCd = rand(2.2, 3); this.enemyShoot(e, 235); }
-          else if (beh === "lobber") { e.shootCd = rand(3, 4); this.telegraphs.push({ x: this.px + rand(-30, 30), y: this.py + rand(-30, 30), radius: 62, t: 0, maxT: 1.05, dmg: e.damage * 1.3, kind: "rock" }); }
+          if (beh === "shooter") { e.shootCd = rand(2.2, 3); this.enemyShoot(e, 235, tx, ty); }
+          else if (beh === "lobber") { e.shootCd = rand(3, 4); this.telegraphs.push({ x: tx + rand(-30, 30), y: ty + rand(-30, 30), radius: 62, t: 0, maxT: 1.05, dmg: e.damage * 1.3, kind: "rock" }); }
           else { e.shootCd = rand(5, 7); for (let i = 0; i < 3; i++) this.spawnEnemy(enemyById("yellow"), false, e.x + rand(-46, 46), e.y + rand(-46, 46)); this.rings.push({ x: e.x, y: e.y, radius: 8, maxRadius: 70, life: 0.45, color: "#B8A2E8", width: 4 }); }
         }
       } else if (beh === "zigzag") {
@@ -913,10 +1469,21 @@ export class Engine {
           }
         }
       }
-      // 接觸玩家
-      if (e.charmedT <= 0 && dist2(e.x, e.y, this.px, this.py) < (e.radius + this.playerRadius()) ** 2 && e.touchCd <= 0) {
-        e.touchCd = 0.65; e.attackT = 1;
-        this.hurtPlayer(e.damage);
+      // 接觸傷害（主控與隊友都算）
+      if (e.charmedT <= 0 && e.touchCd <= 0) {
+        if (!this.playerDown && dist2(e.x, e.y, this.px, this.py) < (e.radius + this.playerRadius()) ** 2) {
+          e.touchCd = 0.65; e.attackT = 1;
+          this.hurtPlayer(e.damage);
+        } else if (this.teamMode) {
+          for (const c of this.companions) {
+            if (c.down) continue;
+            if (dist2(e.x, e.y, c.x, c.y) < (e.radius + this.companionRadius(c)) ** 2) {
+              e.touchCd = 0.65; e.attackT = 1;
+              this.hurtCompanion(c, e.damage);
+              break;
+            }
+          }
+        }
       }
       // 太遠的敵人回收到玩家附近（保持壓力）
       if (!e.boss && dist2(e.x, e.y, this.px, this.py) > 1500 * 1500) {
@@ -929,8 +1496,8 @@ export class Engine {
     for (let i = 0; i < this.enemies.length; i++) { const e = this.enemies[i]!; if (!e.dead) this.enemies[ew++] = e; }
     this.enemies.length = ew;
   }
-  private enemyShoot(e: Enemy, speed: number) {
-    const a = Math.atan2(this.py - e.y, this.px - e.x) + rand(-0.06, 0.06);
+  private enemyShoot(e: Enemy, speed: number, tx = this.px, ty = this.py) {
+    const a = Math.atan2(ty - e.y, tx - e.x) + rand(-0.06, 0.06);
     // 出箭火花：混戰中也能注意到射手位置
     for (let i = 0; i < 4; i++) this.spawnParticle(e.x, e.y - 8, Math.cos(a) * rand(40, 110) + rand(-26, 26), Math.sin(a) * rand(40, 110) + rand(-26, 26), 0.22, 3.2, "#FF8A3D", 0, "spark");
     this.eProjectiles.push({
@@ -985,7 +1552,8 @@ export class Engine {
     } else { // slam
       this.addText(e.x, e.y - e.radius - 34, "💥 泰山壓頂！", "#E85D4E", 20);
       this.telegraphs.push({ x: e.x, y: e.y, radius: 175, t: 0, maxT: 0.85, dmg: e.damage * 1.5, kind: "slam" });
-      this.telegraphs.push({ x: this.px, y: this.py, radius: 95, t: 0, maxT: 1.0, dmg: e.damage * 1.3, kind: "rock" });
+      const slamTarget = this.playerDown ? this.companions.find((c) => !c.down) : null;
+      this.telegraphs.push({ x: slamTarget ? slamTarget.x : this.px, y: slamTarget ? slamTarget.y : this.py, radius: 95, t: 0, maxT: 1.0, dmg: e.damage * 1.3, kind: "rock" });
     }
   }
 
@@ -1000,6 +1568,7 @@ export class Engine {
       slow: opts.slow ?? 0, burn: opts.burn ?? 0, charm: opts.charm ?? false,
       hitSet: new Set(), angle: opts.angle, spin: opts.spin ?? 0, friendly: true,
       critBonus: opts.critBonus ?? 0, critMul: opts.critMul ?? 2,
+      owner: this.currentAttacker,
     });
   }
   slashArc(angle: number, arc: number, radius: number, dmg: number, knock: number, color: string, opts: { slow?: number; burn?: number; charm?: number; critBonus?: number } = {}): number {
@@ -1059,15 +1628,28 @@ export class Engine {
     const radius = (p.spin > 0 ? p.spin : 84) * this.areaMul;
     this.explodeAt(p.x, p.y, radius, p.dmg, "#F28C4B", 320, { burn: 16 });
     if (p.burn > 0) {
-      this.zones.push({ x: p.x, y: p.y, radius: radius * 0.82, dps: p.burn, life: 2.6, kind: "fire", tick: 0 });
+      this.zones.push({ owner: p.owner, x: p.x, y: p.y, radius: radius * 0.82, dps: p.burn, life: 2.6, kind: "fire", tick: 0 });
     }
   }
 
   private updateWeapons(dt: number) {
-    for (const w of this.weapons) {
-      w.timer -= dt;
-      const behavior = WEAPON_BEHAVIORS[w.id];
-      if (behavior) behavior(this, w, dt);
+    if (!this.playerDown) {
+      for (const w of this.weapons) {
+        w.timer -= dt;
+        const behavior = WEAPON_BEHAVIORS[w.id];
+        if (behavior) behavior(this, w, dt);
+      }
+    }
+    // 隊友武器（AI 與真人隊友皆由房主模擬，粒子/投射物共用上限）
+    for (const c of this.companions) {
+      if (c.down) continue;
+      this.withCompanion(c, () => {
+        for (const w of c.weapons) {
+          w.timer -= dt;
+          const behavior = WEAPON_BEHAVIORS[w.id];
+          if (behavior) behavior(this, w, dt);
+        }
+      });
     }
   }
 
@@ -1110,7 +1692,12 @@ export class Engine {
       if (p.kind === "spear" && Math.random() < dt * 20) this.spawnParticle(p.x, p.y, rand(-12, 12), rand(-12, 12), 0.28, 3, "rgba(190,220,240,0.8)", 0, "circle");
       if (p.kind === "meteor" && Math.random() < dt * 30) this.spawnParticle(p.x + rand(-8, 8), p.y - rand(0, 18), rand(-24, 24), rand(-70, -20), 0.42, rand(3.5, 6.5), "#F28C4B", -30, "circle");
       if (p.life <= 0) {
-        if (p.kind === "meteor") this.meteorExplode(p);
+        if (p.kind === "meteor") {
+          const prevAtk2 = this.currentAttacker;
+          if (p.owner) this.currentAttacker = p.owner;
+          this.meteorExplode(p);
+          this.currentAttacker = prevAtk2;
+        }
         continue;
       }
       // 實體物件擋投射物（依類型與物件高度判定）
@@ -1123,8 +1710,10 @@ export class Engine {
       for (const e of this.enemiesNear(p.x, p.y, p.radius + 6)) {
         if (p.hitSet.has(e) || e.charmedT > 0) continue;
         p.hitSet.add(e);
-        if (p.kind === "bomb") { p.life = 0; this.explodeAt(p.x, p.y, 108 * this.areaMul, p.dmg * 0.95, "#F28C4B"); break; }
-        if (p.kind === "meteor") { p.life = 0; this.meteorExplode(p); break; }
+        const prevAtk = this.currentAttacker;
+        if (p.owner) this.currentAttacker = p.owner;
+        if (p.kind === "bomb") { p.life = 0; this.explodeAt(p.x, p.y, 108 * this.areaMul, p.dmg * 0.95, "#F28C4B"); this.currentAttacker = prevAtk; break; }
+        if (p.kind === "meteor") { p.life = 0; this.meteorExplode(p); this.currentAttacker = prevAtk; break; }
         const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
         this.damageEnemy(e, p.dmg, p.knock, (e.x - p.x) / d, (e.y - p.y) / d, {
           slow: p.slow || undefined, burn: p.burn || undefined, charm: p.charm ? 3.2 : undefined,
@@ -1132,6 +1721,7 @@ export class Engine {
         });
         // 濺射（spin = 濺射半徑）：連弩進化/寶雕弓/龍膽槍進化命中時波及周邊
         if (p.spin > 0) this.explodeAt(p.x, p.y, p.spin * this.areaMul, p.dmg * 0.45, p.color, 170, { exclude: e });
+        this.currentAttacker = prevAtk;
         if (p.pierce > 0) p.pierce--;
         else { p.life = 0; break; }
       }
@@ -1148,9 +1738,18 @@ export class Engine {
         this.projectileImpactFx(p);
         continue;
       }
-      if (p.life > 0 && dist2(p.x, p.y, this.px, this.py - 8) < (p.radius + this.playerRadius() - 1) ** 2) {
+      if (p.life > 0 && !this.playerDown && dist2(p.x, p.y, this.px, this.py - 8) < (p.radius + this.playerRadius() - 1) ** 2) {
         p.life = 0;
         this.hurtPlayer(p.dmg);
+      } else if (p.life > 0 && this.teamMode) {
+        for (const c of this.companions) {
+          if (c.down) continue;
+          if (dist2(p.x, p.y, c.x, c.y - 8) < (p.radius + this.companionRadius(c) - 1) ** 2) {
+            p.life = 0;
+            this.hurtCompanion(c, p.dmg);
+            break;
+          }
+        }
       }
     }
     { let w = 0; for (let i = 0; i < this.eProjectiles.length; i++) { const p = this.eProjectiles[i]!; if (p.life > 0) this.eProjectiles[w++] = p; } this.eProjectiles.length = w; }
@@ -1161,6 +1760,8 @@ export class Engine {
       z.life -= dt; z.tick -= dt;
       if (z.tick <= 0) {
         z.tick = 0.34;
+        const prevZoneAtk = this.currentAttacker;
+        if (z.owner) this.currentAttacker = z.owner;
         for (const e of this.enemiesNear(z.x, z.y, z.radius)) {
           if (e.charmedT > 0) continue;
           // 區域效果被高物遮擋處不生效（落雷自天而降除外）；低矮物件可越過
@@ -1184,6 +1785,7 @@ export class Engine {
           }
           if (strikes > 0) audio.thunder();
         }
+        this.currentAttacker = prevZoneAtk;
       }
       if (Math.random() < dt * 10) {
         const a = Math.random() * TAU, r = Math.random() * z.radius;
@@ -1204,7 +1806,10 @@ export class Engine {
           const a = Math.random() * TAU;
           this.spawnParticle(t.x + Math.cos(a) * t.radius * Math.random(), t.y + Math.sin(a) * t.radius * Math.random(), rand(-40, 40), rand(-190, -60), rand(0.35, 0.7), rand(3, 7), "#B8A88F", 420, "rect");
         }
-        if (dist2(t.x, t.y, this.px, this.py) < t.radius * t.radius) this.hurtPlayer(t.dmg);
+        if (!this.playerDown && dist2(t.x, t.y, this.px, this.py) < t.radius * t.radius) this.hurtPlayer(t.dmg);
+        if (this.teamMode) for (const c of this.companions) {
+          if (!c.down && dist2(t.x, t.y, c.x, c.y) < t.radius * t.radius) this.hurtCompanion(c, t.dmg);
+        }
       }
     }
     { let w = 0; for (let i = 0; i < this.telegraphs.length; i++) { const t = this.telegraphs[i]!; if (t.t < t.maxT) this.telegraphs[w++] = t; } this.telegraphs.length = w; }
@@ -1218,78 +1823,109 @@ export class Engine {
       p.phase += dt * 4;
       p.x += p.vx * dt; p.y += p.vy * dt;
       p.vx *= Math.pow(0.01, dt); p.vy *= Math.pow(0.01, dt);
-      const d2 = dist2(p.x, p.y, this.px, this.py);
-      if (p.kind === "gem" || p.kind === "coin") {
-        if (d2 < this.magnetR * this.magnetR) p.magnet = true;
-        if (p.magnet) {
-          const d = Math.sqrt(d2) || 1;
-          const sp = 620;
-          p.x += ((this.px - p.x) / d) * sp * dt;
-          p.y += ((this.py - 10 - p.y) / d) * sp * dt;
+      // 磁力目標：最近的存活隊員（組隊共享經驗，誰撿都算全隊）
+      let ax = this.px, ay = this.py, aMagnet = this.magnetR;
+      let collector: Companion | null = null;
+      let d2 = this.playerDown ? Infinity : dist2(p.x, p.y, this.px, this.py);
+      if (this.teamMode) {
+        for (const c of this.companions) {
+          if (c.down) continue;
+          const cd = dist2(p.x, p.y, c.x, c.y);
+          if (cd < d2) { d2 = cd; ax = c.x; ay = c.y; aMagnet = c.magnetR; collector = c; }
         }
       }
-      if (d2 < 30 * 30) {
+      if (p.kind === "gem" || p.kind === "coin") {
+        if (d2 < aMagnet * aMagnet) p.magnet = true;
+        if (p.magnet && d2 < 900 * 900) {
+          const d = Math.sqrt(d2) || 1;
+          const sp = 620;
+          p.x += ((ax - p.x) / d) * sp * dt;
+          p.y += ((ay - 10 - p.y) / d) * sp * dt;
+        }
+      }
+      if (d2 < 32 * 32) {
         p.value = -Math.abs(p.value) - 100000; // 標記已拾取（value 另存）
         anyCollected = true;
-        this.collect(p);
+        this.collect(p, collector);
       }
     }
     if (anyCollected) this.pickups = this.pickups.filter((p) => p.value > -100000);
   }
-  private collect(p: Pickup) {
+  private collect(p: Pickup, collector: Companion | null = null) {
     const value = Math.abs(p.value + 100000);
+    const cx = collector ? collector.x : this.px;
+    const cy = collector ? collector.y : this.py;
     if (p.kind === "gem") {
       this.gemCombo++; this.gemComboT = 1.2;
       audio.gem(this.gemCombo);
       this.gainExp(value);
-      this.spawnParticle(this.px, this.py - 14, rand(-30, 30), rand(-70, -30), 0.4, 3.5, "#7FD8C9", 0, "star");
+      this.spawnParticle(cx, cy - 14, rand(-30, 30), rand(-70, -30), 0.4, 3.5, "#7FD8C9", 0, "star");
     } else if (p.kind === "coin") {
       const got = Math.max(1, Math.round(value * this.goldMul));
       this.coins += got;
       audio.coin();
-      this.addText(this.px, this.py - 44, `🪙 +${got}`, "#F2C84B", 16);
+      this.addText(cx, cy - 44, `🪙 +${got}`, "#F2C84B", 16);
     } else if (p.kind === "meat") {
-      this.hp = Math.min(this.maxHp, this.hp + value);
+      if (collector) collector.hp = Math.min(collector.maxHp, collector.hp + value);
+      else if (!this.playerDown) this.hp = Math.min(this.maxHp, this.hp + value);
+      if (this.teamMode) {
+        if (!this.playerDown && collector) this.hp = Math.min(this.maxHp, this.hp + value * 0.3);
+        for (const c of this.companions) if (c !== collector && !c.down) c.hp = Math.min(c.maxHp, c.hp + value * 0.3);
+      }
       audio.chest();
-      this.addText(this.px, this.py - 46, `🍗 +${value}`, "#8FC97F", 19);
-      for (let i = 0; i < 12; i++) this.spawnParticle(this.px + rand(-16, 16), this.py - 10, rand(-24, 24), rand(-90, -40), 0.6, 4, "#A8E0A0", -40, "heart");
+      this.addText(cx, cy - 46, `🍗 +${value}`, "#8FC97F", 19);
+      for (let i = 0; i < 12; i++) this.spawnParticle(cx + rand(-16, 16), cy - 10, rand(-24, 24), rand(-90, -40), 0.6, 4, "#A8E0A0", -40, "heart");
     } else if (p.kind === "magnet") {
       audio.evolve();
       this.cb.onBanner("🧲 全場寶石吸附！");
       for (const q of this.pickups) if (q.kind === "gem" || q.kind === "coin") q.magnet = true;
-      this.rings.push({ x: this.px, y: this.py, radius: 14, maxRadius: 420, life: 0.7, color: "#7FD8C9", width: 6 });
+      this.rings.push({ x: cx, y: cy, radius: 14, maxRadius: 420, life: 0.7, color: "#7FD8C9", width: 6 });
     } else if (p.kind === "bomb") {
       this.cb.onBanner("💥 天雷掃蕩全場！");
       this.addShake(14); audio.explosion(); audio.thunder();
-      this.rings.push({ x: this.px, y: this.py, radius: 20, maxRadius: 900, life: 0.8, color: "#F2E6B8", width: 16 });
+      this.rings.push({ x: cx, y: cy, radius: 20, maxRadius: 900, life: 0.8, color: "#F2E6B8", width: 16 });
+      const prevBombAtk = this.currentAttacker;
+      this.currentAttacker = collector ? collector.stats : this.playerStats;
       for (const e of [...this.enemies]) {
-        if (dist2(e.x, e.y, this.px, this.py) < 900 * 900) this.damageEnemy(e, e.boss ? 500 : 99999, 300, (e.x - this.px) / 200, (e.y - this.py) / 200);
+        if (dist2(e.x, e.y, cx, cy) < 900 * 900) this.damageEnemy(e, e.boss ? 500 : 99999, 300, (e.x - cx) / 200, (e.y - cy) / 200);
       }
+      this.currentAttacker = prevBombAtk;
     } else if (p.kind === "chest") {
-      this.openChest();
+      this.openChest(collector);
     }
   }
-  private openChest() {
+  private openChest(collector: Companion | null = null) {
     audio.chest();
-    this.pillars.push({ x: this.px, y: this.py, life: 0.95, maxLife: 0.95, color: "#F2C84B", width: 52, height: 300 });
-    this.rings.push({ x: this.px, y: this.py, radius: 12, maxRadius: 190, life: 0.6, color: "#F2C84B", width: 7 });
+    const cx = collector ? collector.x : this.px;
+    const cy = collector ? collector.y : this.py;
+    this.pillars.push({ x: cx, y: cy, life: 0.95, maxLife: 0.95, color: "#F2C84B", width: 52, height: 300 });
+    this.rings.push({ x: cx, y: cy, radius: 12, maxRadius: 190, life: 0.6, color: "#F2C84B", width: 7 });
     for (let i = 0; i < 34; i++) {
       const a = Math.random() * TAU, sp = rand(50, 280);
-      this.spawnParticle(this.px, this.py - 16, Math.cos(a) * sp, Math.sin(a) * sp - 90, rand(0.5, 1.1), rand(3, 6), ["#F2C84B", "#FFF3D6", "#E86A92"][i % 3]!, 260, "rect");
+      this.spawnParticle(cx, cy - 16, Math.cos(a) * sp, Math.sin(a) * sp - 90, rand(0.5, 1.1), rand(3, 6), ["#F2C84B", "#FFF3D6", "#E86A92"][i % 3]!, 260, "rect");
     }
     const roll = Math.random();
-    const upgradable = this.weapons.filter((w) => w.level < 5);
-    if (roll < 0.42 && upgradable.length) {
-      const w = upgradable[Math.floor(Math.random() * upgradable.length)]!;
+    // 組隊寶箱武器獎勵隨機給一名隊員（含真人隊友，經快照同步）
+    const memberWeapons: { owner: string; weapons: OwnedWeapon[] }[] = [
+      { owner: this.hero.name, weapons: this.weapons },
+      ...this.companions.map((c) => ({ owner: c.nickname ?? c.hero.name, weapons: c.weapons })),
+    ];
+    const upgradableMembers = memberWeapons.filter((m) => m.weapons.some((w) => w.level < 5));
+    if (roll < 0.42 && upgradableMembers.length) {
+      const member = upgradableMembers[Math.floor(Math.random() * upgradableMembers.length)]!;
+      const ups = member.weapons.filter((w) => w.level < 5);
+      const w = ups[Math.floor(Math.random() * ups.length)]!;
       w.level++;
-      this.cb.onBanner(`🎁 寶箱：${weaponById(w.id).icon} ${weaponById(w.id).name} Lv.${w.level}！`);
+      const msg = `🎁 寶箱：${this.teamMode ? `${member.owner} ` : ""}${weaponById(w.id).icon} ${weaponById(w.id).name} Lv.${w.level}！`;
+      this.cb.onBanner(msg);
     } else if (roll < 0.68) {
       const got = Math.round(rand(90, 180) * this.goldMul);
       this.coins += got;
       this.cb.onBanner(`🎁 寶箱：🪙 金幣 +${got}`);
     } else if (roll < 0.88) {
-      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.4);
-      this.cb.onBanner("🎁 寶箱：❤️ 生命回復 40%");
+      if (!this.playerDown) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.4);
+      for (const c of this.companions) if (!c.down) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.4);
+      this.cb.onBanner(this.teamMode ? "🎁 寶箱：❤️ 全隊生命回復 40%" : "🎁 寶箱：❤️ 生命回復 40%");
     } else {
       for (const q of this.pickups) if (q.kind === "gem") q.magnet = true;
       this.gainExp(50);
@@ -1298,6 +1934,7 @@ export class Engine {
   }
   private gainExp(v: number) {
     this.exp += v * this.expMul;
+    if (this.teamMode) this.comboCharge = Math.min(1, this.comboCharge + 0.0012);
     while (this.exp >= this.expNext) {
       this.exp -= this.expNext;
       this.level++;
@@ -1305,6 +1942,11 @@ export class Engine {
       this.expNext = expNeedFor(this.level);
       this.rings.push({ x: this.px, y: this.py, radius: 10, maxRadius: 150, life: 0.65, color: "#F2D98C", width: 7 });
       this.pillars.push({ x: this.px, y: this.py, life: 1.05, maxLife: 1.05, color: "#F2D98C", width: 58, height: 360 });
+      for (const c of this.companions) {
+        if (c.down) continue;
+        c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.08);
+        this.rings.push({ x: c.x, y: c.y, radius: 8, maxRadius: 110, life: 0.55, color: "#F2D98C", width: 5 });
+      }
       for (let i = 0; i < 18; i++) this.spawnParticle(this.px + rand(-22, 22), this.py + 12, rand(-24, 24), rand(-190, -110), rand(0.5, 0.9), rand(3, 5.5), "#F2D98C", -60, "star");
     }
   }
@@ -1388,12 +2030,16 @@ export class Engine {
       this.recompute();
       audio.chest();
     } else if (choice.kind === "heal") {
-      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.45);
+      if (!this.playerDown) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.45);
+      for (const c of this.companions) if (!c.down) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.25);
     } else if (choice.kind === "gold") {
       this.coins += Math.round(120 * this.goldMul);
       audio.coin();
     }
-    this.paused = false;
+    // 共享等級：AI 隊友同步自動配裝（真人隊友各自選卡）
+    for (const c of this.companions) this.companionAutoBuild(c);
+    if (this.netGuest) this.netHooks?.onGuestChoice?.(choice);
+    if (!this.netMode) this.paused = false;
     this.lastT = performance.now();
     this.pushHud();
   }
@@ -1453,7 +2099,18 @@ export class Engine {
       exp: this.exp, expNext: this.expNext, time: this.time, kills: this.kills, coins: this.coins,
       weapons: this.weapons.map((w) => ({ icon: weaponById(w.id).icon, level: w.level, evolved: w.evolved, name: w.evolved ? weaponById(w.id).evolveName : weaponById(w.id).name })),
       passives: [...this.passives.entries()].map(([id, level]) => ({ icon: passiveById(id).icon, level, name: passiveById(id).name })),
-      boss: this.boss && !this.boss.dead ? { name: `${this.boss.boss!.title}・${this.boss.boss!.name}`, hp: Math.max(0, this.boss.hp), maxHp: this.boss.maxHp } : null,
+      boss: this.netGuest ? this.guestBoss : this.boss && !this.boss.dead ? { name: `${this.boss.boss!.title}・${this.boss.boss!.name}`, hp: Math.max(0, this.boss.hp), maxHp: this.boss.maxHp } : null,
+      team: this.teamMode ? [
+        { heroId: this.hero.id, name: this.hero.name, icon: this.hero.icon, hp: Math.ceil(Math.max(0, this.hp)), maxHp: Math.round(this.maxHp), down: this.playerDown, revivePct: this.playerReviveProg, isPlayer: true, weapons: this.weapons.map((w) => weaponById(w.id).icon).join("") },
+        ...this.companions.map((c) => ({
+          heroId: c.hero.id, name: c.nickname ?? c.hero.name, icon: c.hero.icon,
+          hp: Math.ceil(Math.max(0, c.hp)), maxHp: Math.round(c.maxHp), down: c.down,
+          revivePct: c.reviveProg, isPlayer: false,
+          weapons: c.weapons.map((w) => weaponById(w.id).icon).join(""),
+        })),
+      ] : null,
+      combo: this.teamMode && this.bond ? { name: this.bond.comboName, bondName: this.bond.name, icon: this.bond.icon, charge: this.comboCharge } : null,
+      playerDown: this.playerDown,
     });
   }
 
@@ -1759,6 +2416,43 @@ export class Engine {
     for (const d of tallDecor) tall.push(d);
     tall.sort((a, b) => a.y - b.y);
     let ei = 0, ti = 0, playerDrawn = false;
+    const companionsSorted = [...this.companions].sort((a, b) => a.y - b.y);
+    let ci = 0;
+    const drawCompanion = (comp: Companion) => {
+      const x = sx(comp.x), y = sy(comp.y);
+      if (x < -110 || y < -150 || x > W + 110 || y > H + 110) return;
+      const blink = comp.iframes > 0 && comp.iframes < 2 && Math.floor(this.time * 14) % 2 === 0 && !comp.down;
+      c.save();
+      if (blink) c.globalAlpha = 0.5;
+      if (comp.down) c.globalAlpha = 0.72;
+      drawHero(c, comp.hero, x, y, comp.facing,
+        comp.moving ? comp.walkPhase : this.time * 2.2 + comp.slot, comp.hurtFlash > 0.55, 1.08,
+        { time: this.time, attack: comp.attack, hurt: comp.hurtFlash, moving: comp.moving });
+      c.restore();
+      // 名字＋血條（組隊辨識；倒下顯示救援進度）
+      const label = comp.nickname ?? comp.hero.name;
+      c.font = '900 13px "Zen Maru Gothic", "Noto Sans TC", sans-serif';
+      c.textAlign = "center"; c.textBaseline = "middle";
+      const labelW = Math.max(46, c.measureText(label).width + 16);
+      c.fillStyle = comp.down ? "rgba(140,44,34,0.88)" : "rgba(43,38,32,0.72)";
+      c.beginPath(); c.roundRect(x - labelW / 2, y - 86, labelW, 19, 9.5); c.fill();
+      c.fillStyle = "#FBF3E0";
+      c.fillText(comp.down ? `🆘 ${label}` : label, x, y - 76);
+      const bw = 54;
+      c.fillStyle = "rgba(43,38,32,0.62)";
+      c.beginPath(); c.roundRect(x - bw / 2 - 1.5, y - 65, bw + 3, 10, 5); c.fill();
+      const pct = comp.down ? comp.reviveProg : Math.max(0, comp.hp / comp.maxHp);
+      c.fillStyle = comp.down ? "#F2C84B" : pct < 0.3 ? "#E85D4E" : "#7FBF8A";
+      if (pct > 0.02) { c.beginPath(); c.roundRect(x - bw / 2, y - 63.5, Math.max(5, bw * Math.min(1, pct)), 7, 3.5); c.fill(); }
+      if (comp.down) {
+        c.font = "20px serif";
+        c.fillText("💤", x + 24, y - 44 + Math.sin(this.time * 3 + comp.slot) * 2.5);
+        c.strokeStyle = "rgba(232,93,78,0.85)"; c.lineWidth = 3;
+        c.setLineDash([8, 7]); c.lineDashOffset = -this.time * 34;
+        c.beginPath(); c.arc(x, y + 8, 44, 0, TAU); c.stroke();
+        c.setLineDash([]);
+      }
+    };
     const drawPlayer = () => {
       const blink = this.iframes > 0 && Math.floor(this.time * 14) % 2 === 0 && !this.over;
       c.save();
@@ -1768,10 +2462,33 @@ export class Engine {
       c.setLineDash([9, 11]); c.lineDashOffset = -this.time * 26;
       c.beginPath(); c.arc(sx(this.px), sy(this.py), this.magnetR, 0, TAU); c.stroke();
       c.setLineDash([]);
+      if (this.playerDown) c.globalAlpha = 0.72;
       drawHero(c, this.hero, sx(this.px), sy(this.py), this.facing,
         this.moving ? this.walkPhase : this.time * 2.2, this.hurtFlash > 0.55, 1.14,
         { time: this.time, attack: this.heroAttack, hurt: this.hurtFlash, moving: this.moving });
       c.restore();
+      if (this.teamMode) {
+        const x = sx(this.px), y = sy(this.py);
+        const label = this.playerDown ? `🆘 ${this.hero.name}（你）` : `${this.hero.name}（你）`;
+        c.font = '900 13px "Zen Maru Gothic", "Noto Sans TC", sans-serif';
+        c.textAlign = "center"; c.textBaseline = "middle";
+        const labelW = Math.max(58, c.measureText(label).width + 16);
+        c.fillStyle = this.playerDown ? "rgba(140,44,34,0.9)" : "rgba(176,58,46,0.82)";
+        c.beginPath(); c.roundRect(x - labelW / 2, y - 90, labelW, 19, 9.5); c.fill();
+        c.fillStyle = "#FFF6E0";
+        c.fillText(label, x, y - 80);
+        if (this.playerDown) {
+          const bw = 60;
+          c.fillStyle = "rgba(43,38,32,0.62)";
+          c.beginPath(); c.roundRect(x - bw / 2 - 1.5, y - 69, bw + 3, 10, 5); c.fill();
+          c.fillStyle = "#F2C84B";
+          if (this.playerReviveProg > 0.02) { c.beginPath(); c.roundRect(x - bw / 2, y - 67.5, Math.max(5, bw * Math.min(1, this.playerReviveProg)), 7, 3.5); c.fill(); }
+          c.strokeStyle = "rgba(232,93,78,0.9)"; c.lineWidth = 3;
+          c.setLineDash([8, 7]); c.lineDashOffset = -this.time * 34;
+          c.beginPath(); c.arc(x, y + 8, 46, 0, TAU); c.stroke();
+          c.setLineDash([]);
+        }
+      }
       playerDrawn = true;
     };
     const drawOneEnemy = (e: Enemy) => {
@@ -1812,13 +2529,16 @@ export class Engine {
         if (pct > 0.015) { c.beginPath(); c.roundRect(x - w / 2 + 1.5, by + 1, Math.max(3, w * pct - 3), 2, 1); c.fill(); }
       }
     };
-    // 依 y 合併排序：敵人、玩家、高裝飾物（樹/營帳/城牆）互相遮擋，營造景深
-    while (ei < sorted.length || ti < tall.length || !playerDrawn) {
+    // 依 y 合併排序：敵人、玩家、隊友、高裝飾物（樹/營帳/城牆）互相遮擋，營造景深
+    while (ei < sorted.length || ti < tall.length || !playerDrawn || ci < companionsSorted.length) {
       const nextEnemyY = ei < sorted.length ? sorted[ei]!.y : Infinity;
       const nextTallY = ti < tall.length ? tall[ti]!.y : Infinity;
       const playerY = playerDrawn ? Infinity : this.py;
-      if (playerY <= nextEnemyY && playerY <= nextTallY) drawPlayer();
-      else if (nextTallY <= nextEnemyY) { this.drawObstacle(c, tall[ti]!, sx, sy); ti++; }
+      const nextCompY = ci < companionsSorted.length ? companionsSorted[ci]!.y : Infinity;
+      const minY = Math.min(nextEnemyY, nextTallY, playerY, nextCompY);
+      if (playerY === minY) drawPlayer();
+      else if (nextCompY === minY) { drawCompanion(companionsSorted[ci]!); ci++; }
+      else if (nextTallY === minY) { this.drawObstacle(c, tall[ti]!, sx, sy); ti++; }
       else { drawOneEnemy(sorted[ei]!); ei++; }
     }
   }
@@ -2358,10 +3078,16 @@ export class Engine {
   }
 
   private drawOrbitals(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (y: number) => number) {
-    const cx = sx(this.px), cy = sy(this.py);
-    for (const w of this.weapons) {
+    const actors: { x: number; y: number; weapons: OwnedWeapon[]; areaMul: number }[] = [
+      ...(this.playerDown ? [] : [{ x: this.px, y: this.py, weapons: this.weapons, areaMul: this.areaMul }]),
+      ...this.companions.filter((comp) => !comp.down).map((comp) => ({ x: comp.x, y: comp.y, weapons: comp.weapons, areaMul: comp.areaMul })),
+    ];
+    for (const actor of actors) {
+    const cx = sx(actor.x), cy = sy(actor.y);
+    const areaMul = actor.areaMul;
+    for (const w of actor.weapons) {
       if (w.id === "bagua") {
-        const r = (88 + w.level * 10) * this.areaMul * (w.evolved ? 1.35 : 1);
+        const r = (88 + w.level * 10) * areaMul * (w.evolved ? 1.35 : 1);
         // 陣面輝光
         const g = c.createRadialGradient(cx, cy, 6, cx, cy, r);
         g.addColorStop(0, "rgba(168,216,232,0.10)");
@@ -2411,7 +3137,7 @@ export class Engine {
       }
       if (w.id === "twin_swords") {
         const count = w.evolved ? 4 : 2;
-        const r = (66 + w.level * 6) * this.areaMul;
+        const r = (66 + w.level * 6) * areaMul;
         c.strokeStyle = "rgba(190,220,240,0.34)"; c.lineWidth = 2.4;
         c.setLineDash([7, 11]); c.lineDashOffset = -this.time * 42;
         c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.stroke();
@@ -2441,12 +3167,13 @@ export class Engine {
         }
       }
       if (w.id === "halberd" && w.evolved) {
-        const r = 118 * this.areaMul;
+        const r = 118 * areaMul;
         c.strokeStyle = "rgba(198,93,78,0.34)"; c.lineWidth = 11; c.lineCap = "round";
         c.beginPath(); c.arc(cx, cy, r, w.angle - 0.5, w.angle + Math.PI * 1.15); c.stroke();
         c.strokeStyle = "rgba(255,220,190,0.55)"; c.lineWidth = 3.4;
         c.beginPath(); c.arc(cx, cy, r + 4, w.angle - 0.35, w.angle + Math.PI * 1.1); c.stroke();
       }
+    }
     }
   }
 
@@ -2673,9 +3400,10 @@ export class Engine {
     const accent = this.map.accent ?? "#E8C84A";
     // 玩家在高物後方被遮擋時，物件半透明（看得見自己，不會被樹冠/城堡吞掉）
     let alpha = 1;
+    const behind = (ax: number, ay: number) =>
+      ay < ob.y + 6 && ay > ob.y - ob.drawH && Math.abs(ax - ob.x) < ob.drawW * 0.52;
     if ((ob.height === "high" || ob.height === "mid") &&
-        this.py < ob.y + 6 && this.py > ob.y - ob.drawH &&
-        Math.abs(this.px - ob.x) < ob.drawW * 0.52) {
+        (behind(this.px, this.py) || this.companions.some((comp) => behind(comp.x, comp.y)))) {
       alpha = 0.46;
     }
     // 足跡底影：標示實體範圍（不可穿越區一目了然，又不搶眼）
@@ -3620,6 +4348,350 @@ export class Engine {
     c.restore();
   }
 
+  // ---------- 真人連線：房主權威快照 / 客人端同步 ----------
+  private weaponsStr(weapons: OwnedWeapon[]): string {
+    return weapons.map((w) => `${w.id}:${w.level}:${w.evolved ? 1 : 0}`).join(",");
+  }
+  private passivesStr(map: Map<string, number>): string {
+    return [...map.entries()].map(([id, lv]) => `${id}:${lv}`).join(",");
+  }
+  private parseWeapons(str: string, existing: OwnedWeapon[]): OwnedWeapon[] {
+    if (!str) return existing;
+    return str.split(",").filter(Boolean).map((part) => {
+      const [id = "", lv = "1", ev = "0"] = part.split(":");
+      const old = existing.find((w) => w.id === id);
+      return { id, level: Math.min(5, Math.max(1, Number(lv) || 1)), evolved: ev === "1", timer: old?.timer ?? 0.3, angle: old?.angle ?? 0, side: old?.side ?? 1 };
+    });
+  }
+  private parsePassives(str: string): Map<string, number> {
+    const map = new Map<string, number>();
+    if (str) for (const part of str.split(",")) {
+      const [id = "", lv = "0"] = part.split(":");
+      if (id) map.set(id, Number(lv) || 0);
+    }
+    return map;
+  }
+  /** 房主：產生緊湊快照（約 10Hz 廣播給客人） */
+  makeSnapshot(): NetSnapshot {
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const ri = (n: number) => Math.round(n);
+    const kindIdx = (k: Pickup["kind"]) => ["gem", "coin", "meat", "magnet", "bomb", "chest"].indexOf(k);
+    const players: NetSnapshot["pl"] = [
+      [this.selfPlayerId, ri(this.px), ri(this.py), ri(Math.max(0, this.hp)), ri(this.maxHp), this.playerDown ? 1 : 0, r1(this.playerReviveProg), this.facing,
+        this.weaponsStr(this.weapons), this.passivesStr(this.passives),
+        this.playerStats.kills, ri(this.playerStats.damage), this.playerStats.rescues, this.playerStats.downCount, 1],
+      ...this.companions.map((c): NetSnapshot["pl"][number] => [
+        c.playerId ?? "", ri(c.x), ri(c.y), ri(Math.max(0, c.hp)), ri(c.maxHp), c.down ? 1 : 0, r1(c.reviveProg), c.facing,
+        this.weaponsStr(c.weapons), this.passivesStr(c.ownPassives),
+        c.stats.kills, ri(c.stats.damage), c.stats.rescues, c.stats.downCount, c.connected ? 1 : 0,
+      ]),
+    ];
+    const enemies = this.enemies.filter((e) => !e.dead).slice(0, 220).map((e): NetSnapshot["en"][number] => [
+      e.id, ENEMIES.indexOf(e.def), ri(e.x), ri(e.y), ri(Math.max(0, e.hp)), ri(e.maxHp), ri(e.radius),
+      e.elite ? 1 : 0, e.boss ? e.boss.id : "", e.flash > 0 ? 1 : 0, e.charmedT > 0 ? 1 : 0,
+    ]);
+    const pickups = [...this.pickups]
+      .sort((a, b) => dist2(a.x, a.y, this.px, this.py) - dist2(b.x, b.y, this.px, this.py))
+      .slice(0, 160)
+      .map((pk): NetSnapshot["pk"][number] => [pk.id, kindIdx(pk.kind), ri(pk.x), ri(pk.y)]);
+    return {
+      v: 1, t: r1(this.time), lv: this.level, exp: ri(this.exp), expNext: this.expNext,
+      kills: this.kills, coins: this.coins, combo: r1(this.comboCharge),
+      boss: this.boss && !this.boss.dead ? [`${this.boss.boss!.title}・${this.boss.boss!.name}`, ri(Math.max(0, this.boss.hp)), ri(this.boss.maxHp)] : null,
+      pl: players, en: enemies, pk: pickups,
+      pr: this.projectiles.slice(0, 150).map((pr): NetSnapshot["pr"][number] => [pr.kind, ri(pr.x), ri(pr.y), r1(pr.angle), ri(pr.radius), pr.color]),
+      ep: this.eProjectiles.slice(0, 120).map((pr): NetSnapshot["ep"][number] => [pr.kind, ri(pr.x), ri(pr.y), r1(pr.angle)]),
+      tg: this.telegraphs.map((t): NetSnapshot["tg"][number] => [ri(t.x), ri(t.y), ri(t.radius), r1(Math.min(1, t.t / t.maxT)), t.kind]),
+      zn: this.zones.map((z): NetSnapshot["zn"][number] => [ri(z.x), ri(z.y), ri(z.radius), z.kind]),
+      sl: this.slashes.map((sl): NetSnapshot["sl"][number] => [ri(sl.x), ri(sl.y), r1(sl.angle), r1(sl.arc), ri(sl.radius), sl.color, r1(Math.max(0, sl.life / sl.maxLife))]),
+      rg: this.rings.map((rg): NetSnapshot["rg"][number] => [ri(rg.x), ri(rg.y), ri(rg.radius), rg.color, ri(rg.width)]),
+      bo: this.bolts.map((bo): NetSnapshot["bo"][number] => [ri(bo.x1), ri(bo.y1), ri(bo.x2), ri(bo.y2)]),
+      pi: this.pillars.map((pi): NetSnapshot["pi"][number] => [ri(pi.x), ri(pi.y), pi.color, ri(pi.width), ri(pi.height), r1(Math.max(0, pi.life / pi.maxLife))]),
+    };
+  }
+  /** 客人：套用房主快照（實體化敵人/拾取/投射物，重用同一渲染器；位置插值平滑） */
+  applySnapshot(snap: NetSnapshot) {
+    if (!this.netGuest || !snap || snap.v !== 1) return;
+    this.time = Math.max(this.time, snap.t);
+    this.level = snap.lv;
+    this.exp = snap.exp;
+    this.expNext = snap.expNext;
+    this.kills = snap.kills;
+    this.coins = snap.coins;
+    this.comboCharge = snap.combo;
+    this.guestBoss = snap.boss ? { name: snap.boss[0], hp: snap.boss[1], maxHp: snap.boss[2] } : null;
+    // 玩家
+    for (const pl of snap.pl) {
+      const [pid, x, y, hp, maxHp, down, revivePct, facing, weapons, passives, k, dmg, rescues, downCount, connected] = pl;
+      if (pid === this.selfPlayerId) {
+        const drift = Math.hypot(x - this.px, y - this.py);
+        if (drift > 150) { this.px = x; this.py = y; }
+        else if (drift > 26) { this.px += (x - this.px) * 0.35; this.py += (y - this.py) * 0.35; }
+        this.hp = hp; this.maxHp = maxHp;
+        this.playerDown = down === 1;
+        this.playerReviveProg = revivePct;
+        this.weapons = this.parseWeapons(weapons, this.weapons);
+        this.passives = this.parsePassives(passives);
+        this.playerStats = { kills: k, damage: dmg, rescues, downCount };
+      } else {
+        let comp = this.companions.find((c) => c.playerId === pid);
+        if (!comp) continue;
+        this.companionTargets.set(pid, { x, y });
+        if (Math.hypot(x - comp.x, y - comp.y) > 220) { comp.x = x; comp.y = y; }
+        comp.hp = hp; comp.maxHp = maxHp;
+        comp.down = down === 1;
+        comp.reviveProg = revivePct;
+        comp.facing = facing;
+        comp.weapons = this.parseWeapons(weapons, comp.weapons);
+        comp.ownPassives = this.parsePassives(passives);
+        comp.stats = { kills: k, damage: dmg, rescues, downCount };
+        comp.connected = connected === 1;
+        comp.moving = true;
+        comp.walkPhase += 0.9;
+      }
+    }
+    // 敵人（依 id 對照，消失 = 被擊殺，播消散粒子）
+    const seen = new Set<number>();
+    const byId = new Map(this.enemies.map((e) => [e.id, e]));
+    const nextEnemies: Enemy[] = [];
+    for (const en of snap.en) {
+      const [id, defIdx, x, y, hp, maxHp, radius, elite, bossId, flash, charmed] = en;
+      seen.add(id);
+      this.enemyTargets.set(id, { x, y });
+      let e = byId.get(id);
+      if (!e) {
+        const def = ENEMIES[defIdx] ?? ENEMIES[0]!;
+        e = {
+          id, def, x, y, vx: 0, vy: 0, hp, maxHp, speed: def.speed, damage: def.damage, radius,
+          flash: 0, phase: (id % 17) / 3, touchCd: 0, shootCd: 9, dashCd: 9, dashT: 0,
+          slowT: 0, burnT: 0, burnDps: 0, poisonT: 0, poisonDps: 0, charmedT: 0,
+          elite: elite === 1, boss: bossId ? bossById(bossId) : null, skillCd: 9, skillT: 0, attackT: 0,
+          knockX: 0, knockY: 0, dead: false, summonCd: 9, stunT: 0,
+          anchorX: x, anchorY: y, stuckT: 0, escapeT: 0, escapeSide: 1,
+        };
+      }
+      if (hp < e.hp - 1) e.flash = 0.12;
+      e.hp = hp; e.maxHp = maxHp; e.radius = radius;
+      e.elite = elite === 1;
+      e.boss = bossId ? bossById(bossId) : null;
+      if (flash === 1) e.flash = Math.max(e.flash, 0.1);
+      e.charmedT = charmed === 1 ? 1 : 0;
+      e.phase += 0.55;
+      nextEnemies.push(e);
+    }
+    for (const e of this.enemies) {
+      if (!seen.has(e.id) && !e.dead) {
+        for (let i = 0; i < 9; i++) {
+          const a = Math.random() * TAU, sp = rand(40, 190);
+          this.spawnParticle(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp - 40, rand(0.3, 0.65), rand(2.5, 5.5), [e.def.color, "#2B2620", "#FFF3D6"][i % 3]!, 300, "circle");
+        }
+        this.enemyTargets.delete(e.id);
+      }
+    }
+    this.enemies = nextEnemies;
+    this.boss = this.enemies.find((e) => e.boss && (e.boss.id === this.map.boss)) ?? null;
+    // 拾取 / 投射物 / 區域 / 預警 / 特效（直接實體化）
+    const kinds: Pickup["kind"][] = ["gem", "coin", "meat", "magnet", "bomb", "chest"];
+    this.pickups = snap.pk.map(([id, kindIdx, x, y]) => ({
+      id, x, y, vx: 0, vy: 0, kind: kinds[kindIdx] ?? "gem", value: kindIdx === 0 ? 5 : 1, magnet: false, phase: (id % 13) / 2,
+    }));
+    this.projectiles = snap.pr.map(([kind, x, y, angle, radius, color]) => ({
+      x, y, vx: 0, vy: 0, dmg: 0, radius, pierce: 0, life: 0.2, kind, color, knock: 0,
+      homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set<Enemy>(), angle, spin: 0,
+      friendly: true, critBonus: 0, critMul: 2,
+    }));
+    this.eProjectiles = snap.ep.map(([kind, x, y, angle]) => ({
+      x, y, vx: 0, vy: 0, dmg: 0, radius: 7, pierce: 0, life: 0.2, kind, color: "#FF5A2A", knock: 0,
+      homing: 0, slow: 0, burn: 0, charm: false, hitSet: new Set<Enemy>(), angle, spin: 0,
+      friendly: false, critBonus: 0, critMul: 2,
+    }));
+    this.telegraphs = snap.tg.map(([x, y, radius, prog, kind]) => ({ x, y, radius, t: prog, maxT: 1, dmg: 0, kind }));
+    this.zones = snap.zn.map(([x, y, radius, kind]) => ({ x, y, radius, dps: 0, life: 0.2, kind, tick: 9 }));
+    this.slashes = snap.sl.map(([x, y, angle, arc, radius, color, lifePct]) => ({
+      x, y, angle, arc, radius, life: Math.max(0.05, lifePct * 0.3), maxLife: 0.3, color,
+    }));
+    this.rings = snap.rg.map(([x, y, radius, color, width]) => ({ x, y, radius, maxRadius: radius * 1.25, life: 0.16, color, width }));
+    this.bolts = snap.bo.map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, life: 0.16 }));
+    this.pillars = snap.pi.map(([x, y, color, width, height, lifePct]) => ({
+      x, y, life: Math.max(0.05, lifePct), maxLife: 1, color, width, height,
+    }));
+    // 共享升級：客人各自選卡（不暫停）；首份快照（中途加入/重連）只同步等級不補發選卡
+    if (!this.guestSynced) {
+      this.guestSynced = true;
+      this.guestLastLevel = snap.lv;
+    } else if (snap.lv > this.guestLastLevel) {
+      const ups = snap.lv - this.guestLastLevel;
+      this.guestLastLevel = snap.lv;
+      audio.levelup();
+      for (let i = 0; i < ups; i++) this.cb.onLevelUp(this.makeChoices());
+    }
+    this.pushHud();
+  }
+  private updateGuest(dt: number) {
+    this.time += dt;
+    this.heroAttack = Math.max(0, this.heroAttack - dt * 3.4);
+    this.shake = Math.max(0, this.shake - dt * 26);
+    this.movePlayer(dt);
+    // 插值：敵人與隊友朝快照位置平滑移動
+    const k = 1 - Math.exp(-dt * 13);
+    for (const e of this.enemies) {
+      const t = this.enemyTargets.get(e.id);
+      if (t) { e.x += (t.x - e.x) * k; e.y += (t.y - e.y) * k; }
+      e.flash = Math.max(0, e.flash - dt);
+    }
+    for (const c of this.companions) {
+      const t = c.playerId ? this.companionTargets.get(c.playerId) : undefined;
+      if (t) { c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; }
+      c.attack = Math.max(0, c.attack - dt * 3.4);
+      c.hurtFlash = Math.max(0, c.hurtFlash - dt * 2.4);
+    }
+    for (const w of this.weapons) w.angle += dt * 2.6;
+    for (const c of this.companions) for (const w of c.weapons) w.angle += dt * 2.6;
+    this.updateFx(dt);
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) { this.hudTimer = 0.15; this.pushHud(); }
+  }
+  /** 客人目前移動輸入方向（送給房主） */
+  getInputDir(): { x: number; y: number } {
+    let mx = this.joyX, my = this.joyY;
+    if (this.keys.has("a") || this.keys.has("arrowleft")) mx -= 1;
+    if (this.keys.has("d") || this.keys.has("arrowright")) mx += 1;
+    if (this.keys.has("w") || this.keys.has("arrowup")) my -= 1;
+    if (this.keys.has("s") || this.keys.has("arrowdown")) my += 1;
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    return { x: Math.round(mx * 100) / 100, y: Math.round(my * 100) / 100 };
+  }
+  /** 房主：套用真人隊友移動輸入 */
+  setRemoteInput(playerId: string, x: number, y: number) {
+    const c = this.companions.find((comp) => comp.playerId === playerId);
+    if (!c) return;
+    c.inputX = Math.max(-1, Math.min(1, x));
+    c.inputY = Math.max(-1, Math.min(1, y));
+    c.inputAt = this.time;
+    c.connected = true;
+  }
+  /** 房主：真人隊友斷線 → AI 接管；重連 → 恢復真人控制 */
+  setRemoteConnected(playerId: string, connected: boolean) {
+    const c = this.companions.find((comp) => comp.playerId === playerId);
+    if (!c) return;
+    c.connected = connected;
+    if (!connected) {
+      c.inputX = 0; c.inputY = 0; c.inputAt = 0;
+      this.cb.onBanner(`🤖 ${c.nickname ?? c.hero.name} 斷線`, "AI 暫時接管他的武將");
+    } else {
+      this.cb.onBanner(`🔌 ${c.nickname ?? c.hero.name} 重新連線！`, "真人控制恢復");
+    }
+    this.pushHud();
+  }
+  /** 房主：中途加入 / 重連的真人玩家 */
+  addRemotePlayer(info: RemotePlayerInfo) {
+    const existing = this.companions.find((c) => c.playerId === info.playerId);
+    if (existing) { this.setRemoteConnected(info.playerId, true); return; }
+    if (this.companions.length >= 2) return;
+    const hero = HEROES.find((h) => h.id === info.heroId) ?? HEROES[0]!;
+    const pos = findClearPoint(this.theme(), this.px + 70, this.py + 54, 16);
+    const comp: Companion = {
+      hero, slot: this.companions.length, x: pos.x, y: pos.y, facing: 1, walkPhase: 0, moving: false,
+      hp: hero.hp, maxHp: hero.hp, speed: hero.speed, dmgMul: hero.damage, crit: hero.crit,
+      armor: hero.armor, magnetR: hero.magnet * 1.2, cdMul: 1, areaMul: 1,
+      weapons: [{ id: hero.weapon, level: 1, evolved: false, timer: 0.4, angle: 0, side: 1 }],
+      iframes: 2, hurtFlash: 0, attack: 0, down: false, reviveProg: 0,
+      stats: { kills: 0, damage: 0, rescues: 0, downCount: 0 },
+      anchorX: pos.x, anchorY: pos.y, stuckT: 0, escapeT: 0, escapeSide: 1,
+      gemTarget: null, gemScanT: 0, remote: true, playerId: info.playerId, nickname: info.nickname,
+      inputX: 0, inputY: 0, inputAt: 0, connected: true, ownPassives: new Map(),
+    };
+    this.companions.push(comp);
+    this.bond = matchTeamBond([this.hero.id, ...this.companions.map((c) => c.hero.id)]).bond;
+    this.recompute();
+    comp.hp = comp.maxHp;
+    // 中途加入補強：依目前等級自動配裝一半進度
+    comp.connected = false;
+    const catchUp = Math.floor(this.level / 2);
+    for (let i = 0; i < catchUp; i++) this.companionAutoBuild(comp);
+    comp.connected = true;
+    this.cb.onBanner(`🤝 ${info.nickname} 加入戰場！`, `${hero.icon} ${hero.name} 中途參戰`);
+    this.pushHud();
+  }
+  /** 客人：中途加入的新玩家（建立視覺隊友，狀態由快照同步） */
+  addGuestPlayer(info: RemotePlayerInfo) {
+    if (info.playerId === this.selfPlayerId) return;
+    if (this.companions.some((c) => c.playerId === info.playerId)) return;
+    if (this.companions.length >= 2) return;
+    const hero = HEROES.find((h) => h.id === info.heroId) ?? HEROES[0]!;
+    this.companions.push({
+      hero, slot: this.companions.length, x: this.px + 70, y: this.py + 54, facing: 1, walkPhase: 0, moving: false,
+      hp: hero.hp, maxHp: hero.hp, speed: hero.speed, dmgMul: hero.damage, crit: hero.crit,
+      armor: hero.armor, magnetR: hero.magnet, cdMul: 1, areaMul: 1,
+      weapons: [{ id: hero.weapon, level: 1, evolved: false, timer: 0.4, angle: 0, side: 1 }],
+      iframes: 0, hurtFlash: 0, attack: 0, down: false, reviveProg: 0,
+      stats: { kills: 0, damage: 0, rescues: 0, downCount: 0 },
+      anchorX: this.px, anchorY: this.py, stuckT: 0, escapeT: 0, escapeSide: 1,
+      gemTarget: null, gemScanT: 0, remote: true, playerId: info.playerId, nickname: info.nickname,
+      inputX: 0, inputY: 0, inputAt: 0, connected: true, ownPassives: new Map(),
+    });
+    this.cb.onBanner(`🤝 ${info.nickname} 加入戰場！`, `${hero.icon} ${hero.name} 中途參戰`);
+  }
+  /** 房主：套用真人隊友的升級選卡 */
+  applyRemoteChoice(playerId: string, choice: Choice) {
+    const c = this.companions.find((comp) => comp.playerId === playerId);
+    if (!c || !choice || typeof choice.id !== "string") return;
+    if (choice.kind === "weapon") {
+      const owned = c.weapons.find((w) => w.id === choice.id);
+      if (owned) owned.level = Math.min(5, owned.level + 1);
+      else if (c.weapons.length < 6 && WEAPONS.some((w) => w.id === choice.id)) {
+        c.weapons.push({ id: choice.id, level: 1, evolved: false, timer: 0.2, angle: 0, side: 1 });
+      }
+    } else if (choice.kind === "evolve") {
+      const owned = c.weapons.find((w) => w.id === choice.id);
+      if (owned) { owned.evolved = true; owned.level = 5; }
+      this.cb.onBanner(`🌟 ${c.nickname ?? c.hero.name} ${weaponById(choice.id).evolveName}！`, "武器進化完成");
+    } else if (choice.kind === "passive") {
+      if (PASSIVES.some((pp) => pp.id === choice.id)) {
+        c.ownPassives.set(choice.id, Math.min(5, (c.ownPassives.get(choice.id) ?? 0) + 1));
+        this.recompute();
+      }
+    } else if (choice.kind === "heal") {
+      if (!c.down) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.45);
+    } else if (choice.kind === "gold") {
+      this.coins += Math.round(120 * this.goldMul);
+    }
+    this.pushHud();
+  }
+  /** 房主斷線遷移：客人接任房主，以目前快照狀態繼續模擬 */
+  promoteToHost() {
+    if (!this.netGuest) return;
+    this.netGuest = false;
+    this.guestBoss = null;
+    // 已實體化的敵人/拾取直接接續；補齊生成事件標記避免重複觸發
+    const timeline = this.timeline();
+    for (let m = 1; m < timeline.length; m++) {
+      if (this.time >= m * SEGMENT_SEC) this.firedEvents.add(`ev${m}`);
+    }
+    if (this.time >= MIDBOSS_AT_SEC) this.firedEvents.add("midboss");
+    if (this.time >= BOSS_AT_SEC) this.firedEvents.add("boss");
+    if (this.time >= BOSS_WARN_AT_SEC) this.firedEvents.add("warnBoss");
+    if (this.time >= FINAL_WARN_AT_SEC) this.firedEvents.add("warnFinal");
+    for (const e of this.enemies) {
+      e.shootCd = rand(1, 2.4); e.dashCd = rand(1.5, 3); e.skillCd = 3.2;
+      if (e.boss && e.boss.id === this.map.boss) this.boss = e;
+    }
+    this.enemySeq = this.enemies.reduce((mx, e) => Math.max(mx, e.id), 0);
+    this.pickupSeq = this.pickups.reduce((mx, pk) => Math.max(mx, pk.id), 0);
+    for (const pk of this.pickups) pk.value = pk.kind === "gem" ? 4 : pk.kind === "coin" ? 5 : pk.kind === "meat" ? 40 : 1;
+    this.recompute();
+    this.cb.onBanner("👑 你接任房主！", "房主斷線，由你繼續主持戰局");
+    this.pushHud();
+  }
+  /** 客人：收到結算（房主廣播） */
+  guestGameOver(r: RunResult) {
+    if (this.over) return;
+    this.over = true;
+    this.victory = r.victory;
+    this.cb.onGameOver(r);
+  }
+
 }
 
 // ============================================================
@@ -3822,7 +4894,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
       const t = e.nearestEnemy(e.px, e.py, 560);
       const x = t ? t.x + rand(-60, 60) : e.px + rand(-200, 200);
       const y = t ? t.y + rand(-60, 60) : e.py + rand(-200, 200);
-      e.zones.push({ x, y, radius: (84 + w.level * 12) * e.areaMul * (w.evolved ? 1.4 : 1), dps: (16 + w.level * 9) * (w.evolved ? 1.8 : 1), life: 3.6, kind: "poison", tick: 0 });
+      e.zones.push({ owner: e.currentStats, x, y, radius: (84 + w.level * 12) * e.areaMul * (w.evolved ? 1.4 : 1), dps: (16 + w.level * 9) * (w.evolved ? 1.8 : 1), life: 3.6, kind: "poison", tick: 0 });
     }
     audio.charm();
   },
@@ -3886,7 +4958,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     if (w.evolved) {
       // 火海：落在最近敵群中心（無敵時落在腳下），受 zones 上限控管
       const t = e.nearestEnemy(e.px, e.py, 520);
-      e.zones.push({ x: t ? t.x : e.px, y: t ? t.y : e.py, radius: (92 + w.level * 8) * e.areaMul, dps: 26 + w.level * 9, life: 3.2, kind: "fire", tick: 0 });
+      e.zones.push({ owner: e.currentStats, x: t ? t.x : e.px, y: t ? t.y : e.py, radius: (92 + w.level * 8) * e.areaMul, dps: 26 + w.level * 9, life: 3.2, kind: "fire", tick: 0 });
     }
   },
   blood_blade(e, w) {
@@ -3999,7 +5071,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     }
     if (w.evolved) {
       nova(radius * 0.62, dmg * 0.7);
-      e.zones.push({ x: e.px, y: e.py, radius: radius * 0.78, dps: 20 + w.level * 8, life: 2.8, kind: "frost", tick: 0 });
+      e.zones.push({ owner: e.currentStats, x: e.px, y: e.py, radius: radius * 0.78, dps: 20 + w.level * 8, life: 2.8, kind: "frost", tick: 0 });
     }
   },
   fire_rain(e, w) {
@@ -4064,7 +5136,7 @@ export const WEAPON_BEHAVIORS: Record<string, WeaponBehavior> = {
     const x = t ? t.x : e.px + rand(-160, 160);
     const y = t ? t.y : e.py + rand(-140, 140);
     const radius = (132 + w.level * 19) * e.areaMul * (w.evolved ? 1.32 : 1);
-    e.zones.push({
+    e.zones.push({ owner: e.currentStats,
       x, y, radius, dps: (w.evolved ? 62 : 42) + w.level * 11,
       life: w.evolved ? 4.2 : 3.4, kind: "storm", tick: 0,
     });

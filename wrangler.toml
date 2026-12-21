@@ -1,15 +1,30 @@
-# Cloudflare Workers 靜態資產設定（https://developers.cloudflare.com/workers/static-assets/）
+# Cloudflare Workers 設定：靜態資產（遊戲本體）＋ Durable Objects（真人連線房間）
 #
 # 連接 GitHub repo 部署（Workers Builds）時，Dashboard 設定：
 #   Build command:      bun run build:cf
 #   Deployment command: npx wrangler deploy
 #   Root directory:     /
-# bun run build:cf 把遊戲打包到 dist/，下方 [assets] 讓
-# `wrangler deploy` 把 dist/ 當靜態網站上傳（不需要 Worker 程式碼）。
-# 若改用 Cloudflare Pages，Build output directory 同樣填 dist 即可。
+# bun run build:cf 把遊戲打包到 dist/；Worker 程式碼在 worker/src/index.ts，
+# 提供 /api/rooms（大廳清單/建房）與 WebSocket 房間（Lobby / Room DO）。
+# 真人連線只在 Cloudflare 版可用；Muse 空間版為 AI 隊友組隊。
 name = "three-kingdoms-survivor"
+main = "worker/src/index.ts"
 compatibility_date = "2025-01-01"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Lobby"]

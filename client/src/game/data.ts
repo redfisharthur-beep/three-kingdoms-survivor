@@ -4,9 +4,9 @@ export interface HeroDef {
   desc: string; weapon: string; unlockCost: number; unlockHint: string;
   hp: number; speed: number; damage: number; armor: number; magnet: number; crit: number;
   colors: { robe: string; trim: string; skin: string; hair: string; accent: string };
-  style: "spear" | "dao" | "snake" | "fan" | "dancer" | "halberd" | "qin" | "eyepatch" | "lancer" | "archer" | "rings";
+  style: "spear" | "dao" | "snake" | "fan" | "dancer" | "halberd" | "qin" | "eyepatch" | "lancer" | "archer" | "rings" | "lord";
   /** 美術註冊資料：新增武將沿用 style 時，可只改 motif / cape / glow 取得專屬辨識。 */
-  visual?: { motif: "dragon" | "moon" | "tiger" | "crane" | "flower" | "demon" | "star" | "flame" | "eye" | "lion" | "target" | "sun"; cape: string; glow: string; bulk?: number;
+  visual?: { motif: "dragon" | "moon" | "tiger" | "crane" | "flower" | "demon" | "star" | "flame" | "eye" | "lion" | "target" | "sun" | "peach"; cape: string; glow: string; bulk?: number;
     /** 體型：scale 整體大小（戰場精靈與碰撞半徑同步）、height 垂直拉伸（修長/佝僂）、lean 前傾角 */
     scale?: number; height?: number; lean?: number;
     /** 選角立繪構圖：位移（比例）、遠近 scale、傾斜 tilt、朝向 flip、留白側 glowSide */
@@ -16,6 +16,7 @@ export const HEROES: HeroDef[] = [
   { id: "zhaoyun", name: "趙雲", title: "常山趙子龍", faction: "蜀", icon: "🐉", desc: "龍膽槍穿透一條線，速度與暴擊兼備，七進七出無人能擋。", weapon: "dragon_spear", unlockCost: 0, unlockHint: "初始武將", hp: 100, speed: 215, damage: 1.0, armor: 0, magnet: 70, crit: 0.12, colors: { robe: "#7FA8C9", trim: "#EAF2F8", skin: "#FFD9B8", hair: "#3A3A44", accent: "#C65D4E" }, style: "spear" , visual: { motif: "dragon", cape: "#EAF2F8", glow: "#8FC4E8", bulk: 1, scale: 1.0, height: 1.04, portrait: { dx: -0.06, dy: 0.02, scale: 1.02, tilt: -0.05, glowSide: 1 } } },
   { id: "guanyu", name: "關羽", title: "武聖・美髯公", faction: "蜀", icon: "🌙", desc: "青龍偃月刀大範圍橫掃，血厚攻高，移動稍慢但一刀清場。", weapon: "guan_dao", unlockCost: 0, unlockHint: "初始武將", hp: 135, speed: 185, damage: 1.15, armor: 2, magnet: 60, crit: 0.08, colors: { robe: "#5B8C6E", trim: "#D9A441", skin: "#E8A37C", hair: "#2E2A26", accent: "#3E6B4F" }, style: "dao" , visual: { motif: "moon", cape: "#3E6B4F", glow: "#9AD8AE", bulk: 1.16, scale: 1.10, height: 1.05, portrait: { dx: 0.05, dy: 0.05, scale: 0.98, tilt: 0.03, flip: true, glowSide: -1 } } },
   { id: "zhangfei", name: "張飛", title: "燕人張翼德", faction: "蜀", icon: "🐯", desc: "丈八蛇矛震退全場，護甲最高，站在怪堆裡也不怕。", weapon: "snake_spear", unlockCost: 0, unlockHint: "初始武將", hp: 150, speed: 180, damage: 1.05, armor: 4, magnet: 55, crit: 0.05, colors: { robe: "#8A6D5C", trim: "#C65D4E", skin: "#D99B72", hair: "#26221F", accent: "#5C4633" }, style: "snake" , visual: { motif: "tiger", cape: "#5C4633", glow: "#F2B84B", bulk: 1.30, scale: 1.22, height: 0.98, lean: 0.06, portrait: { dx: 0, dy: 0.08, scale: 1.02, tilt: 0.06, glowSide: 1 } } },
+  { id: "liubei", name: "劉備", title: "漢昭烈帝", faction: "蜀", icon: "🍑", desc: "雌雄雙股劍環繞護體，仁德之主攻守均衡，組隊時與關張結義羈絆最強。", weapon: "twin_swords", unlockCost: 0, unlockHint: "初始武將", hp: 118, speed: 202, damage: 1.0, armor: 2, magnet: 88, crit: 0.09, colors: { robe: "#6E9A7E", trim: "#F2E6C8", skin: "#FFDDB8", hair: "#2E2A26", accent: "#C65D4E" }, style: "lord" , visual: { motif: "peach", cape: "#4E7A5E", glow: "#A8D8B0", bulk: 1.02, scale: 1.02, height: 1.05, portrait: { dx: 0, dy: 0.02, scale: 1.0, tilt: 0, glowSide: 1 } } },
   { id: "zhugeliang", name: "諸葛亮", title: "臥龍先生", faction: "蜀", icon: "🪭", desc: "羽扇揮出遲緩疾風，經驗與磁力出眾，運籌帷幄升級飛快。", weapon: "feather_fan", unlockCost: 800, unlockHint: "800 金幣解鎖", hp: 85, speed: 200, damage: 0.95, armor: 0, magnet: 110, crit: 0.1, colors: { robe: "#EDE6D6", trim: "#8FA998", skin: "#FFE0C2", hair: "#4A4038", accent: "#5B8C6E" }, style: "fan" , visual: { motif: "crane", cape: "#DDE8DC", glow: "#BFE3D8", bulk: 0.86, scale: 0.98, height: 1.14, portrait: { dx: 0.10, dy: -0.02, scale: 1.0, tilt: -0.03, flip: true, glowSide: -1 } } },
   { id: "diaochan", name: "貂蟬", title: "閉月羞花", faction: "漢", icon: "🌸", desc: "魅惑讓敵人自相殘殺，移速最快、暴擊最高，翩若驚鴻。", weapon: "charm", unlockCost: 1500, unlockHint: "1500 金幣解鎖", hp: 90, speed: 235, damage: 0.95, armor: 0, magnet: 85, crit: 0.2, colors: { robe: "#E8A2B8", trim: "#FFF0F3", skin: "#FFE3D0", hair: "#3B2A30", accent: "#C65D7E" }, style: "dancer" , visual: { motif: "flower", cape: "#F7C8D8", glow: "#F2A0C0", bulk: 0.84, scale: 0.86, height: 1.03, lean: -0.04, portrait: { dx: -0.11, dy: 0.04, scale: 1.08, tilt: -0.09, glowSide: 1 } } },
   { id: "lubu", name: "呂布", title: "人中呂布", faction: "群", icon: "👹", desc: "方天畫戟高爆發旋斬，攻擊冠絕全場，馬中赤兔人中呂布。", weapon: "halberd", unlockCost: 3000, unlockHint: "3000 金幣解鎖", hp: 120, speed: 205, damage: 1.3, armor: 1, magnet: 60, crit: 0.15, colors: { robe: "#4A4048", trim: "#C65D4E", skin: "#F2C49B", hair: "#1F1B1E", accent: "#D9A441" }, style: "halberd" , visual: { motif: "demon", cape: "#7A2E35", glow: "#E88C7A", bulk: 1.20, scale: 1.15, height: 1.08, lean: 0.04, portrait: { dx: 0.02, dy: 0.03, scale: 1.0, tilt: 0.05, glowSide: -1 } } },
@@ -118,12 +119,16 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "level_30", name: "天下無雙", icon: "🌟", desc: "單局達到 30 級", reward: 500 },
   { id: "boss_slayer", name: "斬將奪旗", icon: "🏆", desc: "擊敗任意最終 Boss 通關", reward: 600 },
   { id: "win_hulao", name: "虎牢關英雄", icon: "🏯", desc: "在虎牢關通關", reward: 1000 },
-  { id: "unlock_all", name: "群英薈萃", icon: "🎭", desc: "解鎖全部 11 名武將", reward: 500 },
+  { id: "unlock_all", name: "群英薈萃", icon: "🎭", desc: "解鎖全部 12 名武將", reward: 500 },
   { id: "win_chibi", name: "火燒赤壁", icon: "🔥", desc: "在赤壁之戰通關", reward: 1200 },
   { id: "win_changban", name: "長坂英雄", icon: "🐎", desc: "在長坂坡通關", reward: 1500 },
   { id: "win_wuzhang", name: "星落五丈原", icon: "🍂", desc: "在五丈原通關", reward: 2000 },
   { id: "win_all_maps", name: "天下歸心", icon: "🗺️", desc: "五張關卡各通關至少一次（以戰績紀錄判定）", reward: 2500 },
   { id: "runs_10", name: "身經百戰", icon: "🗺️", desc: "完成 10 局遊戲", reward: 300 },
+  { id: "team_debut", name: "組隊出陣", icon: "🤝", desc: "完成一局組隊闖關（AI 隊友）", reward: 150 },
+  { id: "team_win", name: "同心協力", icon: "👨‍👨‍👦", desc: "組隊闖關擊敗最終 Boss 通關", reward: 800 },
+  { id: "team_rescue", name: "義氣相挺", icon: "🆘", desc: "組隊單局救援隊友／被隊友救援合計 2 次", reward: 300 },
+  { id: "team_combo", name: "羈絆合擊", icon: "🌟", desc: "組隊單局觸發合擊技 3 次", reward: 400 },
 ];
 
 export interface Profile {
@@ -134,6 +139,39 @@ export interface Profile {
   shake: boolean;
 }
 export const defaultProfile = (): Profile => ({
-  coins: 0, unlocked: ["zhaoyun", "guanyu", "zhangfei"], upgrades: {},
+  coins: 0, unlocked: ["zhaoyun", "guanyu", "zhangfei", "liubei"], upgrades: {},
   achievements: [], totalKills: 0, totalRuns: 0, wins: 0, bestTime: 0, bestKills: 0, muted: false, shake: true,
 });
+
+// ---------- 組隊闖關（AI 隊友）羈絆與推薦組合 ----------
+// 羈絆判定：heroes 中集滿 need 名即觸發（依陣列順序優先）；未觸發任何羈絆時
+// 使用「群英薈萃」通用增益與合擊，任何 3 人組合都能組隊闖關。
+export interface TeamBond {
+  id: string; name: string; icon: string; heroes: string[]; need: number;
+  desc: string; buffDesc: string; comboName: string; color: string;
+  /** 全隊增益（小數加成）：傷害 / 移速 / 生命上限 / 經驗 / 金幣 */
+  dmg: number; speed: number; hp: number; exp: number; gold: number;
+}
+export const TEAM_BONDS: TeamBond[] = [
+  { id: "taoyuan", name: "桃園結義", icon: "🍑", heroes: ["liubei", "guanyu", "zhangfei"], need: 3, desc: "劉關張桃園三結義，不求同年同月同日生，但求同年同月同日死。", buffDesc: "全隊傷害 +12%、生命上限 +10%", comboName: "桃園三結義・義薄雲天", color: "#E88CA0", dmg: 0.12, speed: 0, hp: 0.10, exp: 0, gold: 0 },
+  { id: "wuhu", name: "五虎上將", icon: "🐯", heroes: ["zhaoyun", "guanyu", "zhangfei", "machao", "huangzhong"], need: 3, desc: "蜀漢五虎將齊聚三人，虎嘯龍吟，萬夫莫敵。", buffDesc: "全隊傷害 +10%、移速 +5%", comboName: "五虎上將・虎嘯龍吟", color: "#F2B84B", dmg: 0.10, speed: 0.05, hp: 0, exp: 0, gold: 0 },
+  { id: "jiangdong", name: "江東雙璧", icon: "🔥", heroes: ["zhouyu", "sunshangxiang"], need: 2, desc: "美周郎與弓腰姬，江東雙璧火舞連環。", buffDesc: "全隊傷害 +7%、移速 +8%", comboName: "江東雙璧・火舞雙環", color: "#F28C4B", dmg: 0.07, speed: 0.08, hp: 0, exp: 0, gold: 0 },
+  { id: "yushui", name: "如魚得水", icon: "🪭", heroes: ["liubei", "zhugeliang"], need: 2, desc: "劉備得孔明，如魚之有水，運籌帷幄升級飛快。", buffDesc: "全隊傷害 +6%、經驗 +14%", comboName: "臥龍出山・借東風", color: "#8FC4B8", dmg: 0.06, speed: 0, hp: 0, exp: 0.14, gold: 0 },
+  { id: "qunying", name: "群英薈萃", icon: "🌟", heroes: [], need: 99, desc: "群英齊聚，各展所長，合擊同樣威力十足。", buffDesc: "全隊傷害 +5%、生命上限 +6%、金幣 +10%", comboName: "群英合擊・天下無雙", color: "#B8A2E8", dmg: 0.05, speed: 0, hp: 0.06, exp: 0, gold: 0.10 },
+];
+/** 依隊伍成員（主控＋2 隊友）判定羈絆；回傳命中的羈絆與已集齊人數。 */
+export function matchTeamBond(teamIds: string[]): { bond: TeamBond; matched: number } {
+  for (const bond of TEAM_BONDS) {
+    if (bond.heroes.length === 0) continue;
+    const matched = bond.heroes.filter((id) => teamIds.includes(id)).length;
+    if (matched >= bond.need) return { bond, matched };
+  }
+  return { bond: TEAM_BONDS[TEAM_BONDS.length - 1]!, matched: 0 };
+}
+export interface TeamPreset { name: string; icon: string; desc: string; heroes: [string, string, string] }
+export const TEAM_PRESETS: TeamPreset[] = [
+  { name: "桃園三結義", icon: "🍑", desc: "劉備主控，關羽張飛護駕", heroes: ["liubei", "guanyu", "zhangfei"] },
+  { name: "五虎將先鋒", icon: "🐯", desc: "趙雲主控，關羽馬超衝陣", heroes: ["zhaoyun", "guanyu", "machao"] },
+  { name: "赤壁聯軍", icon: "🔥", desc: "周瑜主控，孫尚香諸葛亮助陣", heroes: ["zhouyu", "sunshangxiang", "zhugeliang"] },
+  { name: "臥龍出山", icon: "🪭", desc: "諸葛亮主控，劉備趙雲隨行", heroes: ["zhugeliang", "liubei", "zhaoyun"] },
+];
